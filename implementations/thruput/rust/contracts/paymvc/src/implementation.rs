@@ -6,6 +6,10 @@ use thruput_erc20_metadata_if::{ERC20MetadataClient, Name, Symbol};
 use thruput_sdk::storage::{Map, Value, Vector};
 use thruput_sdk::*;
 
+/// The credits token: an ERC-20 with metadata. It encodes as a plain
+/// `ContractAddress`, so the storage layout and the ABI do not depend on it.
+pub type Credits = Address<(ERC20Client, ERC20MetadataClient)>;
+
 /// Credits that registration allocates, once per account.
 pub const ALLOCATION: i128 = 100;
 /// The largest send or request amount.
@@ -94,10 +98,11 @@ pub struct Resolved<'a> {
     pub state: State,
 }
 
-#[derive(Debug)]
+// `Address` implements `Debug` on host targets only.
+#[cfg_attr(not(target_arch = "riscv32"), derive(Debug))]
 #[thruput_sdk::storage]
 pub struct PayMVC {
-    credits: Value<ContractAddress>,
+    credits: Value<Credits>,
     registered: Map<ContractAddress, Value<bool>>,
     directory: Vector<Value<ContractAddress>>,
     entries: Map<ContractAddress, Map<SHA256Hash, Value<Entry>>>,
@@ -113,13 +118,13 @@ impl PayMVC {
     /// Bind the credits token and make this contract its only minter.
     /// The deployment runs this atomically. A token that someone else has
     /// already initialized fails the whole deployment.
-    pub fn initialize(&mut self, credits: &ContractAddress) {
+    pub fn initialize(&mut self, credits: &Credits) {
         ensure(
             self.credits.try_get().none_if_missing().is_none(),
             PaymentError::Unauthorized,
         );
         self.credits.set(credits);
-        ERC20MetadataClient::new(credits).initialize(
+        ERC20MetadataClient::at(credits).initialize(
             &get_current_address(),
             Some(Name::try_from("PayMVC Credits").unwrap()),
             Some(Symbol::try_from("CREDITS").unwrap()),
@@ -128,7 +133,7 @@ impl PayMVC {
     }
 
     #[contract(effect = "readOnly")]
-    pub fn credits(&self) -> ContractAddress {
+    pub fn credits(&self) -> Credits {
         self.credits.get()
     }
 
@@ -230,7 +235,7 @@ impl PayMVC {
 
 impl PayMVC {
     fn token(&self) -> ERC20Client {
-        ERC20Client::new(&self.credits.get())
+        ERC20Client::at(&self.credits.get())
     }
 
     fn create(

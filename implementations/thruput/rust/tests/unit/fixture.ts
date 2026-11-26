@@ -8,6 +8,6 @@ export const config: Deployment = {
   credits: toBase58(new Uint8Array(32).fill(4)),
   creditsHash: toBase58(new Uint8Array(32).fill(5)),
   rpcUrl: "https://rpc.thruput.network",
-  faucetUrl: "https://thruput-faucet.up.railway.app",
+  faucetUrl: "https://faucet.thruput.network",
   explorerUrl: "https://explorer.thruput.network",
 };

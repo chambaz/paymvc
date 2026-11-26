@@ -15,7 +15,6 @@ import {
   normalizeAddress,
   type Client,
   type Deployment,
-  waitForHeight,
 } from "./config";
 import {
   accountFor,
@@ -203,18 +202,16 @@ export async function readDashboard(c: Deployment, s: Session, limit = 50) {
   return withDeployment(c, async (client) => {
     const address = addressFromBase58(c.address);
     const owner = addressFromBase58(accountFor(s).address);
-    const head = await waitForHeight(() =>
-      client.readViews({
-        minStateBlockHeight: confirmedHeight(s),
-        calls: [
-          token.getBalanceOf.viewRequest({
-            address: addressFromBase58(c.credits),
-            args: { addr: owner },
-          }),
-          app.activityCount.viewRequest({ address, args: { account: owner } }),
-        ],
-      }),
-    );
+    const head = await client.readViews({
+      minStateBlockHeight: confirmedHeight(s),
+      calls: [
+        token.getBalanceOf.viewRequest({
+          address: addressFromBase58(c.credits),
+          args: { addr: owner },
+        }),
+        app.activityCount.viewRequest({ address, args: { account: owner } }),
+      ],
+    });
     const [balance, count] = head.results;
     if (balance!.kind !== "return" || count!.kind !== "return")
       throw new Error("Account reads are unavailable.");
@@ -235,9 +232,10 @@ export async function readDashboard(c: Deployment, s: Session, limit = 50) {
     const entries: DisplayEntry[] = [];
     for (let i = 0; i < pages.length; i += MAX_VIEWS) {
       const calls = pages.slice(i, i + MAX_VIEWS);
-      const { results } = await waitForHeight(() =>
-        client.readViews({ minStateBlockHeight: head.stateBlockHeight, calls }),
-      );
+      const { results } = await client.readViews({
+        minStateBlockHeight: head.stateBlockHeight,
+        calls,
+      });
       for (const page of results) {
         if (page.kind !== "return") throw new Error("Activity is unavailable.");
         entries.push(...page.value.map(displayEntry));
@@ -267,14 +265,12 @@ export function payments(
       return withDeployment(c, async (client) => {
         const isRegistered = async (minStateBlockHeight: bigint) =>
           (
-            await waitForHeight(() =>
-              app.registered.view({
-                client,
-                address,
-                args: { account: owner },
-                minStateBlockHeight,
-              }),
-            )
+            await app.registered.view({
+              client,
+              address,
+              args: { account: owner },
+              minStateBlockHeight,
+            })
           ).value;
         // Only a new registration needs funds. A saved one is reconciled first,
         // whatever the current balance is.
@@ -340,14 +336,12 @@ export function payments(
                 : [app.decline.invocation(address, CALL_GAS, key)];
         const entry = async (minStateBlockHeight: bigint) =>
           (
-            await waitForHeight(() =>
-              app.entry.view({
-                client,
-                address,
-                args: key,
-                minStateBlockHeight,
-              }),
-            )
+            await app.entry.view({
+              client,
+              address,
+              args: key,
+              minStateBlockHeight,
+            })
           ).value;
         const label = `${intent.operation}:${intent.action}`;
         // Checks the contract's rules before signing, so that a write that must
@@ -356,14 +350,12 @@ export function payments(
         if (!s.journal[label]) {
           const height = confirmedHeight(s);
           if (creating) {
-            const { value: registered } = await waitForHeight(() =>
-              app.registered.view({
-                client,
-                address,
-                args: { account: recipient },
-                minStateBlockHeight: height,
-              }),
-            );
+            const { value: registered } = await app.registered.view({
+              client,
+              address,
+              args: { account: recipient },
+              minStateBlockHeight: height,
+            });
             if (!registered)
               throw new Error("Choose a different, registered PayMVC account.");
           } else {
@@ -382,14 +374,12 @@ export function payments(
               );
           }
           if (intent.action === "send" || intent.action === "approve") {
-            const { value: balance } = await waitForHeight(() =>
-              token.getBalanceOf.view({
-                client,
-                address: credits,
-                args: { addr: owner },
-                minStateBlockHeight: height,
-              }),
-            );
+            const { value: balance } = await token.getBalanceOf.view({
+              client,
+              address: credits,
+              args: { addr: owner },
+              minStateBlockHeight: height,
+            });
             if (balance < amount)
               throw new Error(
                 "Not enough demo credits. No payment was completed.",

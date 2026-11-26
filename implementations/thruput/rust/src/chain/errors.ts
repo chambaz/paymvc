@@ -1,10 +1,4 @@
-import {
-  HttpRequestError,
-  HttpResponseError,
-  JsonRpcError,
-  RpcDecodingError,
-  RpcResponseError,
-} from "@thruputchain/client";
+import { isThruputError, type ThruputErrorCode } from "@thruputchain/client";
 
 /**
  * A fixed message for an RPC failure. SDK messages can hold the endpoint URL, which
@@ -20,6 +14,15 @@ function rpcFailure(status?: number) {
   return "The RPC could not complete this step. Please retry.";
 }
 
+/** Client errors that mean the RPC failed, so the user sees `rpcFailure`. */
+const rpcCodes: readonly ThruputErrorCode[] = [
+  "httpRequestFailed",
+  "rpcError",
+  "nativeRpcError",
+  "rpcResponseInvalid",
+  "rpcValueInvalid",
+];
+
 /** True for a browser fetch that failed before any response. */
 const networkFailure = (error: Error) =>
   error instanceof TypeError &&
@@ -30,14 +33,9 @@ const hasUrl = (message: string) => /[a-z][a-z0-9+.-]*:\/\//i.test(message);
 
 /** Turn an error into a short message for the user. Never includes RPC URLs or signed data. */
 export function readableError(error: unknown) {
-  if (error instanceof HttpResponseError) return rpcFailure(error.status);
-  if (
-    error instanceof HttpRequestError ||
-    error instanceof JsonRpcError ||
-    error instanceof RpcResponseError ||
-    error instanceof RpcDecodingError
-  )
-    return rpcFailure();
+  if (isThruputError(error, "httpResponseError"))
+    return rpcFailure(error.context.status);
+  if (rpcCodes.some((code) => isThruputError(error, code))) return rpcFailure();
   if (!(error instanceof Error))
     return "This step could not be completed. Please retry.";
   if (networkFailure(error) || hasUrl(error.message)) return rpcFailure();

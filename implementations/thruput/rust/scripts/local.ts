@@ -71,6 +71,9 @@ try {
       "interval",
       "--block-interval-ms",
       "250",
+      // Only the app's development server may call the node from a browser.
+      "--allow-origin",
+      `http://127.0.0.1:${port}`,
       "--json",
       "--non-interactive",
     ],

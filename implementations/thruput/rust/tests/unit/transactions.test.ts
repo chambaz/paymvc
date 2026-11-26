@@ -3,6 +3,7 @@ import {
   addressFromBase58,
   gasAmount,
   hashFromBase58,
+  ThruputError,
 } from "@thruputchain/client";
 import { networkHash } from "@thruputchain/protocol";
 import type { Client } from "../../src/chain/config";
@@ -172,6 +173,24 @@ it("never replaces a known commitment with a missing receipt", async () => {
     }),
   );
   expect(client.sendTransaction).toHaveBeenCalledOnce();
+});
+
+it("keeps the commitment that the client proved before a timeout", async () => {
+  client.waitForTransactionReceipt.mockImplementation(async (hash) => {
+    throw new ThruputError("transactionOutcomeUnknown", "timed out", {
+      transaction: { hash, outcome: "unknown", reason: "timeout" },
+      context: {
+        knownCommitment: {
+          networkHash: hashFromBase58(config.networkHash),
+          transactionHash: hash,
+          blockHeight: 120n,
+        },
+      },
+    });
+  });
+  await expect(run()).rejects.toBeInstanceOf(UnknownOutcome);
+  expect(saved()!.blockHeight).toBe("120");
+  expect(saved()!.confirmed).toBe(false);
 });
 
 it("resubmits only the saved bytes when the scheduler asks for a retry", async () => {

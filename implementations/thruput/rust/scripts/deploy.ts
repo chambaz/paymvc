@@ -178,8 +178,6 @@ try {
 save();
 
 const { credits, paymvc } = journal as Required<Journal>;
-// The local node sends no CORS headers, so the app reads it through the
-// development server's same-origin proxy (see vite.config.ts).
 const record = {
   network: local ? "localnet" : "futurenet",
   networkHash: paymvc.nativeDeployment.networkHash,
@@ -187,16 +185,13 @@ const record = {
   contractHash: paymvc.nativeDeployment.contractHash,
   credits: credits.address,
   creditsHash: credits.nativeDeployment.contractHash,
-  rpcUrl: local
-    ? `http://127.0.0.1:${process.env.PAYMVC_DEV_PORT ?? "5190"}/thruput-rpc`
-    : rpcUrl,
-  faucetUrl: "https://thruput-faucet.up.railway.app",
+  rpcUrl,
+  faucetUrl: "https://faucet.thruput.network",
   explorerUrl: "https://explorer.thruput.network",
 };
 // Check the record as the app does: the network hash, both code hashes,
-// PayMVC's token, and the token's zero decimals. The local record's proxy is
-// not running yet, so the check reads the node directly.
-await verifyDeployment(parseDeployment({ ...record, rpcUrl }));
+// PayMVC's token, and the token's zero decimals.
+await verifyDeployment(parseDeployment(record));
 console.log("Verified the deployment record.");
 const recordPath = local ? "public/local.json" : "public/deployment.json";
 writeFileSync(recordPath, JSON.stringify(record, null, 2) + "\n");

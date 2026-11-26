@@ -5,8 +5,6 @@ import {
   futurenet,
   localnet,
   hashFromBase58,
-  JsonRpcError,
-  NativeRpcErrorCode,
   toBase58,
 } from "@thruputchain/client";
 import { z } from "zod";
@@ -72,25 +70,4 @@ export function clientFor(c: Deployment) {
     void client.catch(() => clients.delete(key));
   }
   return client;
-}
-
-const heightUnavailable = (error: unknown): boolean =>
-  error instanceof JsonRpcError
-    ? error.code === NativeRpcErrorCode.StateHeightUnavailable
-    : error instanceof Error && heightUnavailable(error.cause);
-
-/**
- * Run a read that needs a minimum state height. Right after a commit the node
- * may not serve that height yet; wait for it (up to about 5 s) instead of
- * reporting a failure. Every other error is thrown at once.
- */
-export async function waitForHeight<T>(read: () => Promise<T>): Promise<T> {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      return await read();
-    } catch (error) {
-      if (attempt === 20 || !heightUnavailable(error)) throw error;
-      await new Promise((resolve) => setTimeout(resolve, 250));
-    }
-  }
 }

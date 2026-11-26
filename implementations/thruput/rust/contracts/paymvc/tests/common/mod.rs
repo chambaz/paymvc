@@ -81,7 +81,7 @@ pub fn deploy<'a>(
         tx.call(&deployer).run(AssertUnwindSafe(|| {
             let token = deploy_contract(&sha256_static!("credits"), token_hash);
             let address = deploy_contract(&sha256_static!("paymvc"), app_hash);
-            PayMVCClient::new(&address).initialize(&token);
+            PayMVCClient::new(&address).initialize(&token.into());
             addresses = (address, token);
         }))
     })
@@ -149,7 +149,7 @@ pub fn registration_is_atomic_and_once(
         assert_eq!(app.profiles(0, PROFILE_PAGE), [alice()]);
         assert_eq!(app.profile_count(), 1);
         assert_eq!(app.activity_count(&alice()), 0);
-        assert_eq!(app.credits(), a.token);
+        assert_eq!(*app.credits(), a.token);
         let token = a.credits();
         assert_eq!(token.get_balance(), 100);
         assert_eq!(token.total_supply(), 100);
@@ -162,7 +162,7 @@ pub fn registration_is_atomic_and_once(
             Some(ERC20Error::AlreadyInitialized)
         );
         assert_eq!(
-            app.try_initialize(&alice()).unwrap_err().try_as(),
+            app.try_initialize(&alice().into()).unwrap_err().try_as(),
             Some(PaymentError::Unauthorized)
         );
         let metadata = ERC20MetadataClient::new(&a.token);

@@ -1,6 +1,6 @@
 # Thruput / Rust
 
-A standalone browser-to-contract payments demo on Thruput. It uses Thruput CLI 0.45.2, the Rust SDK 0.61.1, the standard ERC-20 interfaces 0.1.75, and the `@thruputchain/client` 0.26.0 TypeScript client. Each session controls one disposable wallet.
+A standalone browser-to-contract payments demo on Thruput. It uses Thruput CLI 0.48.0 with the hog-devnode 0.1.37 runtime, the Rust SDK 0.64.0, the standard ERC-20 interfaces 0.1.79, and the `@thruputchain/client` 0.29.0 TypeScript client. Each session controls one disposable wallet.
 
 ## 1. Run
 
@@ -59,7 +59,7 @@ Chain code is in `src/chain/`:
 | activity_count | `activity_count(account) -> u64`                                |
 | activity       | `activity(account, before: u64, limit: u64) -> Vec<Entry>`      |
 | initialize     | `initialize(credits)`: runs once, inside the deploy transaction |
-| credits        | `credits() -> ContractAddress`                                  |
+| credits        | `credits() -> Credits`                                          |
 
 `Entry { from, to, operation, amount, kind, state }`. `Kind { Transfer, Request }` and `State { Pending, Paid, Declined }` are `#[contract_type]` enums. Errors (`PaymentError`, codes 1 to 10): `AlreadyRegistered`, `NotRegistered`, `InvalidParticipants`, `InvalidAmount`, `InvalidOperation`, `OperationUsed`, `NotFound`, `Unauthorized`, `NotPending`, `InvalidPage`. The caller is the implicit `get_caller()`.
 
@@ -68,6 +68,7 @@ Native deviations from the canonical interface:
 - **Smaller pages.** The runtime return buffer limits one call's result. `profiles` accepts `limit` 1 to 25 and `activity` 1 to 5; a larger limit fails with `InvalidPage`. The client reads 50 activity records as ten pages in one batched RPC read.
 - **Payment authorization.** `send` and `approve` move credits with `transfer_from`. The client sends each payment as one atomic wallet transaction: allow PayMVC exactly the amount on the token, then call PayMVC. See [Token model](#3-token-model).
 - **Token errors.** Insufficient credits or a missing allowance fail with the token's `ERC20Error::TooLarge`, which the cross-contract call propagates.
+- **Typed token address.** `Credits` is `Address<(ERC20Client, ERC20MetadataClient)>`: the token address, typed by the interfaces PayMVC calls. It encodes as a plain `ContractAddress`, so the ABI and the generated bindings are the same.
 - **Initializer.** `initialize(credits)` binds the token and makes PayMVC its only minter. The deployment runs it atomically. A second call fails with `Unauthorized`.
 - **Amount type.** `i128`, the ERC-20 interface amount type.
 
@@ -150,11 +151,11 @@ npm run deploy
 
 The script runs the CLI with a private configuration in `.local/futurenet-cli/`. It holds the dedicated deployer key and a profile pinned to the RPC's network hash. Without enough native tokens, the script prints the deployer address and stops before broadcasting. Each CLI result is saved in `.local/futurenet-cli/deployment.json`, so a rerun resumes after the last completed step. After a Futurenet reset, a rerun deploys again, because the old app no longer exists. If the contracts changed on the same network, the script stops: run `npm run deploy -- --replace` to deploy a new app on purpose. If the CLI reports an uncertain outcome, inspect it with `thruput tx show` before rerunning: a new deploy uses a new nonce and address. After both steps, the script checks the record as the app does (network hash, both code hashes through `getContractDeployment`, PayMVC's `credits()`, and zero token decimals), then writes `public/deployment.json`.
 
-For local development, use `npm run local`. It starts the node, then runs `npm run deploy -- --local`, which signs with the private configuration in `.local/local-cli/`. A local chain is disposable, so a local deployment always starts over. The node sends no CORS headers, so the local record points the app at the development server's same-origin proxy, `/thruput-rpc` (`vite.config.ts`). Local deployments are not public demos.
+For local development, use `npm run local`. It starts the node, then runs `npm run deploy -- --local`, which signs with the private configuration in `.local/local-cli/`. A local chain is disposable, so a local deployment always starts over. The node allows browser calls only from the development server's origin (`--allow-origin`), and the local record points the app at the node directly. Local deployments are not public demos.
 
 ## 7. Verification
 
-Install the CLI with `cargo install thruput --version 0.45.2 --locked`, then install its default local runtime with `thruput toolchain install`. The runtime needs GLIBC 2.38 or later, for example Ubuntu 24.04, and these shared libraries: jemalloc, snappy, brotli, lz4, zstd, bzip2, and libatomic. On Ubuntu: `sudo apt-get install libjemalloc2 libsnappy1v5 libbrotli1 liblz4-1 libzstd1 libbz2-1.0 libatomic1`. Check with `ldd "$(thruput toolchain which)"`. `rust-toolchain.toml` pins Rust nightly `2026-07-01`. Keep `.cargo/` and the host and guest features together.
+Install the CLI with `cargo install thruput --version 0.48.0 --locked`, then install its default local runtime, hog-devnode 0.1.37, with `thruput toolchain install`. The runtime needs GLIBC 2.38 or later, for example Ubuntu 24.04, and these shared libraries: jemalloc, snappy, brotli, lz4, zstd, bzip2, and libatomic. On Ubuntu: `sudo apt-get install libjemalloc2 libsnappy1v5 libbrotli1 liblz4-1 libzstd1 libbz2-1.0 libatomic1`. Check with `ldd "$(thruput toolchain which)"`. `rust-toolchain.toml` pins Rust nightly `2026-07-01`. Keep `.cargo/` and the host and guest features together.
 
 ```sh
 npm run check

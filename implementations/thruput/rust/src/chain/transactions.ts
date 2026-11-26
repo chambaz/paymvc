@@ -5,9 +5,9 @@ import {
   fromHex0x,
   gasAmount,
   hashFromBase58,
+  isThruputError,
   toBase58,
   toHex0x,
-  TransactionReceiptObservationError,
   walletGasLimit,
   type Invocation,
   type TransactionReceipt,
@@ -193,11 +193,11 @@ export async function transact(
       },
     );
   } catch (error) {
-    if (
-      error instanceof TransactionReceiptObservationError &&
-      error.knownCommitment
-    ) {
-      record.blockHeight = error.knownCommitment.blockHeight.toString();
+    const commitment =
+      isThruputError(error, "transactionOutcomeUnknown") &&
+      error.context.knownCommitment;
+    if (commitment) {
+      record.blockHeight = commitment.blockHeight.toString();
       persist();
     }
     throw new UnknownOutcome();
