@@ -3,12 +3,12 @@
   "implementation": "thruput-rust",
   "network": "futurenet",
   "deployment": {
-    "paymvc": "pZqkNUJV1ZFhTEguLr8bSmLRHtzYVTUXxJ7A6uASvFU",
-    "credits": "GkQS531LPXkRdFWNtB77ALaC7gmRDhctvJbfn8rhto5N"
+    "paymvc": "31KgzDadi5WoRfBo8vpVmmkaq836W39kFNg2ea3Agxbj",
+    "credits": "4hJizyCgnHwMGaqWeNrH6ccFxcHpMBPXVN3RiE9SWzMC"
   },
   "chain": {
-    "revision": "c994ba190a8d4d6da218d6d3c2d9619169ef2b6f",
-    "date": "2026-11-20T02:09:45.947Z",
+    "revision": "a4d730791b6c569f8cdffce1101c99ee3cb93c17",
+    "date": "2026-11-26T21:25:08.928Z",
     "result": "passed",
     "balances": {
       "a": "85",
@@ -21,58 +21,58 @@
     "transactions": [
       {
         "step": "fund-a",
-        "hash": "A75GQkCzE9JjeEb1amf8YvMtEZVhMNM4biTapuguswb1"
+        "hash": "8SjLSzrg2LMFLoj8Vu88EMkb7qehCKaBnwnZf8dDhd2b"
       },
       {
         "step": "register-a",
-        "hash": "FvskFdABVXz9LzRYu2VsqU2U3Kz8z1i6gNWxH5EcPBJz"
+        "hash": "7YdcKo2sh5kbSCxHp8FugtWedHPLTKYnV92tXaZX7Yj5"
       },
       {
         "step": "fund-b",
-        "hash": "6JsE1oSpSsu8tCvYA6sSedCDYWSGwERVxaaajyAhJbKe"
+        "hash": "HjbMmfrYFiBt7MdTg7fiwZwSEusaBF1Bbyu2vqb8ybFo"
       },
       {
         "step": "register-b",
-        "hash": "3qcJMWrxkMQBneJZPzEoQNV8P1ebJRpU2DRnr6aceLP1"
+        "hash": "A3DeGjSTq8rBbKTRyMzCFY9nkGmji5sbSfx4DddCcd7V"
       },
       {
         "step": "send7",
-        "hash": "3e9DqWEYb5FJywdhSkyHKKUa2pBcV42n76GnmM8hydaW"
+        "hash": "3BtmxV2exLTYXNDqo8C5inauRegoEHk6AKJKjTEmxqRH"
       },
       {
         "step": "request20",
-        "hash": "CxvYekXj26wGGkqxYyXrYZUt7X6x9Vr46KKPcZ6RxKDS"
+        "hash": "4iThJDc4QMzj1f1ysLKpTJ3cvHozzX92VkG5brBJ5k5K"
       },
       {
         "step": "approve20",
-        "hash": "BztcpjT95ZvUV3oP8z7Gu2fux2tJdFLSA1iLzfBuTbLg"
+        "hash": "EHUQt4F64jh2yrKtPP9X1gPKhLB2tw9ekHxdVJFLEELW"
       },
       {
         "step": "request5",
-        "hash": "AKhWme5pSikiGkFtj7pWpFw7dzsmFNLxo2y2DUEhdrb6"
+        "hash": "HqqJYH6XzniUiEazYC4RyXDRo6XWJibNJFnMALKQBnJ1"
       },
       {
         "step": "decline5",
-        "hash": "44n2cDMh4fXMVqTTVhkGTCGhtxSvkBpvKanPi9gJquRm"
+        "hash": "5zaamv9pFz2Ct1f6VM4Hw6XWwRWATFWjfQh4SWuFUpeE"
       },
       {
         "step": "request9",
-        "hash": "HKessK7ToKjPVojuDRxiXXMnMjveeFR9abw6zyokiCCY"
+        "hash": "BszPkS3JYeLePZbZ7pDtRD544cEkFAAMQMiUiifhKZkx"
       },
       {
         "step": "approve9",
-        "hash": "3zSmXiJMVTcX9PwtULbdRgN51XB1oEamh7hSLL2P3Kb2"
+        "hash": "EJX2YoXaVDt5mJeGDf4KJhzuT2JWtK14i62vX7ujSvA7"
       },
       {
         "step": "external3",
-        "hash": "6XFi6TUV1Sq35BquaWffZtchuzEqf4M1wNd9XygsWKyv"
+        "hash": "9J94fai1TbkuyJCWbhTz76KvwaFDZqwqBHikNy9peyLY"
       }
     ]
   },
   "browser": [
     {
-      "revision": "c994ba190a8d4d6da218d6d3c2d9619169ef2b6f",
-      "date": "2026-11-20T02:10:27.649Z",
+      "revision": "a4d730791b6c569f8cdffce1101c99ee3cb93c17",
+      "date": "2026-11-26T21:25:43.816Z",
       "result": "passed",
       "balances": {
         "a": "85",
@@ -85,58 +85,58 @@
       "transactions": [
         {
           "step": "fund-a",
-          "hash": "ESC84d4h3zA7KW3UuxqjgkxgNjhbLqNzXRtbANLNKaQ9"
+          "hash": "Eje17YEAixT5bm71YiAhmjYgKJuM8xkTL2NQ4bHVuTgD"
         },
         {
           "step": "register-a",
-          "hash": "CXYFS16DGRf9XDxo4WEbAe9dtBgEvfKuMLnPcvtTDxSv"
+          "hash": "6Z87XK5tYUmHNCt9zshqeMgoN2x6aphG9wFBAdVSe85M"
         },
         {
           "step": "fund-b",
-          "hash": "C9Faw1xsDPftDq6QfMmS961FpWkYXFyFLywf35VN7foF"
+          "hash": "JBBjuZA84SVLRH4AJvEyCQePZ16hEfu7KcHLcJu4M5eJ"
         },
         {
           "step": "register-b",
-          "hash": "HSoSxsneFisFRjXGDjU2kob7FYgKw5S9DfpnYdmncrCu"
+          "hash": "HWZNSVP6Abe2SevhpeAeEMdqXyTZGF3vSh5SKcJEcEWD"
         },
         {
           "step": "send7",
-          "hash": "G6r6HTNehrznNe6wMcNuUqdJt4aei2CBPnvHMrgcXB8A"
+          "hash": "AYynH6jZjSexydmsSBSywnxeRAzvPeFTpnwwh2YRdihX"
         },
         {
           "step": "request20",
-          "hash": "FadCDXMKxKKbsamwdTyhH7qejECbEko5a3QxJ9jKWXtk"
+          "hash": "7MyGyYm1Fg5FgZcfV2C4DJjMRkEHLcxBP5EjAq7scuHv"
         },
         {
           "step": "approve20",
-          "hash": "HW46gPusXYHAwqR4oLkzvgP95QXg5zbiHJWNdvycbxFC"
+          "hash": "8wsRkghHTqSdnQT63LmcfFjCwAez8MskVs9JxyZcNDtY"
         },
         {
           "step": "request5",
-          "hash": "GabXp9Q8kKRSymLyLjT3ygrghMNh8Hhezchdxw8guHbn"
+          "hash": "CKx775Uxn4y3SqJgaynXRfcAfHjBGob9mhWMnkB6cMC3"
         },
         {
           "step": "decline5",
-          "hash": "D2WSGhaKcyLgDMU3XkW417ysB4XFdEXKVJAoByVyvXmA"
+          "hash": "CaJBKbo2H8J7Djy7DUygSFtowePkkybMmTVEZ9w2dfWh"
         },
         {
           "step": "request9",
-          "hash": "4fWL5mqPEwK9Bkak43m9emDmRh9DhJbhkfcfL1h1ypMy"
+          "hash": "GvikdjiRxPQaHaYLE1Yuna9AnrviVZ7ZpGEna4znFvvt"
         },
         {
           "step": "approve9",
-          "hash": "FaPfXJJZwbRWpbjTHA1YmUSbmcR5yc7SwXBuLK6iGssW"
+          "hash": "ECDAqqZktXKWa9mVHhFeGxpc9RxyjuH7kckADkVkPqYh"
         },
         {
           "step": "external3",
-          "hash": "HNjKEMyQzenSdX8mwwuGQTcFAPeMeTU5jcmtdexyc6Qo"
+          "hash": "AftGTG7zJ3n27BKxGAqm6AND5YiBSqZMrmkGCsFnr2nF"
         }
       ],
       "viewport": "desktop"
     },
     {
-      "revision": "c994ba190a8d4d6da218d6d3c2d9619169ef2b6f",
-      "date": "2026-11-20T02:11:07.719Z",
+      "revision": "a4d730791b6c569f8cdffce1101c99ee3cb93c17",
+      "date": "2026-11-26T21:26:14.303Z",
       "result": "passed",
       "balances": {
         "a": "85",
@@ -149,51 +149,51 @@
       "transactions": [
         {
           "step": "fund-a",
-          "hash": "GVgBcMDnr5vrXQKrHzvS3FVETEHedVUqeTpB8QKbyuoV"
+          "hash": "EeLLk1o4Hg53V5e2S32pr8fdDHwVG2iyzCZDDnpZf5JH"
         },
         {
           "step": "register-a",
-          "hash": "FufxUiX2D2DDVkMZAomDo9jzT4dzwZE32RmqkwmYrAWn"
+          "hash": "2yd2nN9wAnmGPC9NtY4Wu577niD51stwaYQoTAtxQNZC"
         },
         {
           "step": "fund-b",
-          "hash": "Fzc3CMzeAUpQALkMke8DCPaWGChGZpj69NVUNtj7PqsM"
+          "hash": "D4Ang3neyAT2ZJzpvA3QCMAcb2esoKFc3RHats2dUiep"
         },
         {
           "step": "register-b",
-          "hash": "5UArHWxfsc8R4dLB68MV1FVtRB78zyTMvRrpp1Yham1w"
+          "hash": "7Vk6hwpErhMPBBxW1ZoVo7YtRyki3cZBwhMF4ZkbqhHZ"
         },
         {
           "step": "send7",
-          "hash": "8uhZZmHn8UsdfGBhdssiw9WRQPPtKBy9a4JAWZRqZsLb"
+          "hash": "GxyoSnabkLjnED9DWrCFZF5XyWth8jnvaUNhPsVKMgjE"
         },
         {
           "step": "request20",
-          "hash": "3DaB5FmyhcH6qZPZVYg6aSg7EoxDJnxYFrF4F8HdsBo1"
+          "hash": "4gbzxUZ8vLc7rzsDq5gdfXTMX3ekUreBYzo977CpyG4T"
         },
         {
           "step": "approve20",
-          "hash": "3ATazndaGGEriqDUQ687D3MFHBuo1n6S2L22fn7DpiDJ"
+          "hash": "CY4TciL5EpHbznaQFy3mXrbj7eKcAQV5dVqn7g66mXAV"
         },
         {
           "step": "request5",
-          "hash": "6NXWMk7eomNFqRcEt3NAJG5qYaAK9FoJhardLv73jMp9"
+          "hash": "3TCDyrYB7vYg8HWMRSdEKae8bja3YcuC2KtzpFbfmPW7"
         },
         {
           "step": "decline5",
-          "hash": "41RJTE4hrJHzdGeqs5paFBuCt1rmSpsBEdaPuUXxE7N2"
+          "hash": "7pJHrDmR5aUPGwAjSFef3XvTVMG7FNjG7EsScbcTboed"
         },
         {
           "step": "request9",
-          "hash": "8xAvTw8AvMeZpPXUAp36ePPmxK6HPjvkcd2aM1kNMGGu"
+          "hash": "89kgoiyCdXnWpoUQTTYtrrHNTG6QjjwAN4hPmXw4ayt7"
         },
         {
           "step": "approve9",
-          "hash": "4cnPAkaKouYuqRJYoKyB9gdpWpWS2yRhSzK2vhMEShtu"
+          "hash": "GfjeUdwUULntzoVed7NyZqRQkNX16F2kn6VeckeWZDbt"
         },
         {
           "step": "external3",
-          "hash": "CnAhEfs1kpToxu57UWZWtjLL7mNxhBPyQyV5qjZbeTQi"
+          "hash": "4i8AczBXpR7AaHHSLGFntwgMd7KKN4vT3rvcrJU5E2A7"
         }
       ],
       "viewport": "mobile"
