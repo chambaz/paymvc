@@ -82,8 +82,14 @@ if ((await balance()) < required) {
       `Fund ${deployer} with at least 100 XLM through ${c.faucetUrl}, then retry.`,
     );
   }
-  if ((await balance()) < required)
-    throw new Error(`Fund ${deployer} with at least 100 XLM, then retry.`);
+  // Horizon shows the funding once it ingests the ledger, which can take a
+  // few seconds after Friendbot returns.
+  const deadline = Date.now() + 30_000;
+  while ((await balance()) < required) {
+    if (Date.now() > deadline)
+      throw new Error(`Fund ${deployer} with at least 100 XLM, then retry.`);
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
 }
 
 // 2. Upload both contracts' code. Each upload returns the code hash.
