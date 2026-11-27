@@ -22,12 +22,18 @@ export default defineConfig({
       use: { ...devices["Pixel 7"], defaultBrowserType: "chromium" },
     },
   ],
+  // The `npm run local` launcher starts a fresh local network, deploys to it,
+  // and serves the app. It runs without npm here: on shutdown, Playwright waits
+  // only for the process it started, and npm exits before the launcher has
+  // removed the container. Testnet runs serve the committed deployment record.
   webServer: {
-    command: "npm run dev -- --port 5182",
+    command: testnet
+      ? "npm run dev -- --port 5182 --strictPort"
+      : "node --import tsx scripts/local.ts",
     url: "http://127.0.0.1:5182",
     reuseExistingServer: false,
-    env: {
-      VITE_DEPLOYMENT_URL: testnet ? "/deployment.json" : "/local.json",
-    },
+    timeout: 600_000,
+    gracefulShutdown: { signal: "SIGTERM", timeout: 10_000 },
+    env: testnet ? { VITE_DEPLOYMENT_URL: "/deployment.json" } : {},
   },
 });

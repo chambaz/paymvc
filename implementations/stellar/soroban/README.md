@@ -17,16 +17,13 @@ Open http://127.0.0.1:5181. Select Create demo wallet, open Friendbot, then sele
 
 ### Local network
 
-Repeatable browser tests use Docker's Stellar Quickstart network (Core, RPC, Horizon, and Friendbot). The launcher pins the image digest and binds port 8000 to loopback. It reuses an existing container without clearing its ledger.
+`npm run local` starts a fresh local network with Docker's Stellar Quickstart image (Core, RPC, Horizon, and Friendbot), deploys both contracts to it, and serves the app on http://127.0.0.1:5182. It needs Docker and free ports 8000 and 5182. The launcher pins the image digest and binds port 8000 to loopback.
 
 ```bash
 npm run local
-curl -sS http://127.0.0.1:8000/rpc -H 'Content-Type: application/json' \
-  -d '{"jsonrpc":"2.0","id":1,"method":"getHealth"}'
-# Once healthy:
-LOCAL=1 npm run deploy
-VITE_DEPLOYMENT_URL=/local.json npm run dev
 ```
+
+Each start replaces the container and deploys with a new salt, so the ledger and the contract address are new, and no browser session or live-test journal from an earlier run matches. The deployment record is written to `public/local.json`. Stop the command to remove the container.
 
 Local passphrase: `Standalone Network ; February 2017`. RPC: `http://127.0.0.1:8000/rpc`. Horizon: `http://127.0.0.1:8000`. Friendbot: `http://127.0.0.1:8000/friendbot`.
 
@@ -119,7 +116,7 @@ stellar contract deploy --wasm-hash <paymvc hash> --salt <salt> -- --token_wasm 
 ```bash
 npm run contracts:build
 npm run deploy             # Testnet
-LOCAL=1 npm run deploy     # local network, writes public/local.json
+LOCAL=1 npm run deploy     # a running local network; `npm run local` runs it for you
 npm run test:live
 npm run test:live:browser
 ```
@@ -144,13 +141,13 @@ cargo clippy --all-targets --all-features --locked -- -D warnings
 npm run build
 npm run test:e2e
 npm run test:conformance
-LOCAL=1 npm run test:live
-LOCAL=1 npm run test:live:browser
+LOCAL=1 npm run test:live            # needs `npm run local` running
+LOCAL=1 npm run test:live:browser    # starts its own local network
 ```
 
 Rust contract tests run without Docker. Build the credits WASM before running tests: app tests deploy it through the real constructor. Unit tests are in `tests/unit/`.
 
-Browser tests need the local network and `LOCAL=1 npm run deploy` (see [Local network](#local-network)). Run browser suites sequentially. `test:e2e` starts a separate frontend on port 5182 and uses `public/local.json`. Traces and video are disabled to keep local signing data out of artifacts. `npm run test:conformance` compares the shared files, the test snapshots, and the committed evidence with the repository, so it runs only inside the repository.
+Browser tests start their own local network through the launcher (see [Local network](#local-network)) and stop it at the end, so they need Docker and free ports 8000 and 5182. Run browser suites sequentially. Traces and video are disabled to keep local signing data out of artifacts. `npm run test:conformance` compares the shared files, the test snapshots, and the committed evidence with the repository, so it runs only inside the repository.
 
 ### Evidence
 
