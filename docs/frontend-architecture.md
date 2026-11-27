@@ -27,6 +27,7 @@ src/
     generated/                bindings generated from the contract build
     recovery.ts               the bounded recheck policy (shared)
   lib/utils.ts                (shared)
+  lib/zod-config.ts           turns off Zod's eval test for the CSP (shared)
   styles.css                  (shared)
 index.html                    the page head: icons and link preview tags (shared)
 public/
@@ -87,6 +88,7 @@ These files must be identical in every implementation:
 - `src/chain/recovery.ts`
 - `scripts/validate-manifest.ts`, which checks `implementation.json` and the evidence files
 - `src/lib/utils.ts`
+- `src/lib/zod-config.ts`, which `src/main.tsx` imports first
 - `src/styles.css`
 - `index.html`, which holds the icon links and the link preview tags
 - `public/theme.js`

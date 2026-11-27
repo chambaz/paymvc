@@ -1,3 +1,5 @@
+// Must stay the first import: it configures Zod before any schema exists.
+import "./lib/zod-config";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { App } from "./app";

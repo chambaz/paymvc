@@ -42,6 +42,7 @@ const shared = [
   "src/chain/recovery.ts",
   "scripts/validate-manifest.ts",
   "src/lib/utils.ts",
+  "src/lib/zod-config.ts",
   "src/styles.css",
   "index.html",
   "public/theme.js",

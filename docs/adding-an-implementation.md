@@ -41,6 +41,7 @@ These files are shared. Copy them without changes:
 - `src/chain/recovery.ts`
 - `scripts/validate-manifest.ts`, which checks `implementation.json` and the evidence files
 - `src/lib/utils.ts`
+- `src/lib/zod-config.ts`, which `src/main.tsx` imports first
 - `src/styles.css`
 - `index.html`, which holds the icon links and the link preview tags
 - `public/theme.js`
