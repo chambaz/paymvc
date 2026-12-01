@@ -1,6 +1,5 @@
 import { bcs } from "@mysten/sui/bcs";
 import {
-  coinWithBalance,
   Transaction,
   type TransactionArgument,
   type TransactionResult,
@@ -99,7 +98,7 @@ export async function fundingBudget(c: Deployment, owner: string) {
   const { balance } = await server(c).getBalance({ owner });
   return { balance: BigInt(balance.balance), required: 100_000_000n };
 }
-/** `CoinMetadata.MetadataCapState.DELETED` in the Sui RPC: the coin's metadata can never change. */
+/** `sui.rpc.v2.CoinMetadata.MetadataCapState.DELETED`: the coin's metadata can never change. */
 const METADATA_CAP_DELETED = 3;
 /** Deployments that passed verification in this page. The package cannot change. */
 const verified = new Set<string>();
@@ -113,7 +112,7 @@ const verified = new Set<string>();
  *
  * The credits token is checked in the coin registry: zero decimals, and metadata that
  * the publish deleted the cap for. A coin whose registration was never finalized has no
- * registry metadata.
+ * registry metadata, and the node reports it as not found.
  */
 export async function verifyDeployment(c: Deployment) {
   if (verified.has(c.app)) return;
@@ -122,7 +121,9 @@ export async function verifyDeployment(c: Deployment) {
     client.getChainIdentifier(),
     client.getObject({ objectId: c.package }),
     client.getObject({ objectId: c.app }),
-    client.stateService.getCoinInfo({ coinType: coinType(c) }),
+    Promise.resolve(
+      client.stateService.getCoinInfo({ coinType: coinType(c) }),
+    ).catch(() => ({ response: { metadata: undefined } })),
   ]);
   const metadata = coin.response.metadata;
   if (
@@ -197,10 +198,11 @@ export async function readDashboard(c: Deployment, s: Session, limit = 50) {
   };
 }
 /**
- * A coin of exactly `amount` credits for a payment. The SDK's `coinWithBalance` intent
- * withdraws from the owner's address balance first, and adds coin objects only when
- * outside transfers delivered credits as objects. It resolves when the transaction is
- * built. The balance check gives a clear message before anything is signed.
+ * A coin of exactly `amount` credits for a payment. The SDK's `tx.coin` intent uses
+ * the address balance alone when it covers the amount. Otherwise it merges the
+ * owner's coin objects, which outside transfers deliver, and tops up from the address
+ * balance. It resolves when the transaction is built, before it is signed and saved.
+ * The balance check gives a clear message before anything is signed.
  */
 export async function paymentCoin(
   c: Deployment,
@@ -214,7 +216,7 @@ export async function paymentCoin(
   });
   if (BigInt(balance.balance) < amount)
     throw new Error("Not enough demo credits.");
-  return tx.add(coinWithBalance({ type: coinType(c), balance: amount }));
+  return tx.coin({ type: coinType(c), balance: amount });
 }
 export function payments(
   c: Deployment,

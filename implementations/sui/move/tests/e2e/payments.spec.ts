@@ -290,9 +290,11 @@ test("concurrent registrations and payments to one account all land", async () =
       }),
     ),
   );
+  // A dashboard read fails for an unregistered wallet, so these also check registration.
   const dashboard = await readDashboard(c, recipient!);
   expect(dashboard.balance).toBe(103n);
   expect(dashboard.count).toBe(3n);
+  for (const s of payers) expect((await readDashboard(c, s)).balance).toBe(99n);
 });
 
 test("native address-balance credits remain spendable", async () => {

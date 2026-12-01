@@ -25,7 +25,7 @@ it("explains an unmapped PayMVC abort without raw codes", () => {
   expect(readableError(abort(99))).toMatch(/would fail on-chain/);
 });
 it("names every PayMVC abort code", () => {
-  expect(readableError(abort(10))).toContain("page of records is too large");
+  expect(readableError(abort(10))).toContain("page size is not valid");
 });
 
 it("keeps the chain module's own messages", () => {

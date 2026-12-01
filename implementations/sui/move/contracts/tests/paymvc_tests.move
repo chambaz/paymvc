@@ -402,10 +402,10 @@ fun events_describe_each_change() {
     request(&mut s, A, B, 1, 20);
     assert!(event::events_by_type<Created>() == vector[paymvc::new_created(A, B, op(1), 20, true)]);
     decline(&mut s, B, A, 1);
-    assert!(event::events_by_type<Resolved>() == vector[paymvc::new_resolved(A, B, op(1), 20, false)]);
+    assert!(event::events_by_type<Resolved>() == vector[paymvc::new_resolved(A, B, op(1), false)]);
     request(&mut s, A, B, 2, 7);
     approve(&mut s, B, A, 2, 7);
-    assert!(event::events_by_type<Resolved>() == vector[paymvc::new_resolved(A, B, op(2), 7, true)]);
+    assert!(event::events_by_type<Resolved>() == vector[paymvc::new_resolved(A, B, op(2), true)]);
     s.end();
 }
 
@@ -417,10 +417,10 @@ fun approval_rejects_a_smaller_coin() {
     s.end();
 }
 
-/// An approval without enough credits cannot build its coin: the withdrawal from
-/// the address balance aborts, so the whole transaction aborts and the request
-/// stays Pending.
-#[test, expected_failure]
+/// An approval without enough credits cannot build its coin. On chain, the
+/// withdrawal from the address balance fails, so `approve` never runs and the
+/// request stays Pending. The test scenario reports that withdrawal as an abort.
+#[test, expected_failure(abort_code = 8, location = sui::test_scenario)]
 fun approval_without_enough_credits_aborts() {
     let mut s = setup();
     request(&mut s, A, B, 1, 101);
