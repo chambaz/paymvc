@@ -1,5 +1,6 @@
-// Publish the immutable package with the Aptos CLI, then verify it and write
-// the public deployment record. Rerunning after a publish skips to verification.
+// Publish the immutable package to a new code object with the Aptos CLI, then verify
+// it and write the public deployment record. A rerun verifies the recorded deployment;
+// --replace publishes a new one.
 import { execFileSync } from "node:child_process";
 import {
   existsSync,
@@ -10,7 +11,12 @@ import {
   writeFileSync,
 } from "node:fs";
 import { resolve } from "node:path";
-import { Account, Ed25519PrivateKey, Hex } from "@aptos-labs/ts-sdk";
+import {
+  Account,
+  Ed25519PrivateKey,
+  Hex,
+  type UserTransactionResponse,
+} from "@aptos-labs/ts-sdk";
 import { normalizeAddress, parseDeployment, server } from "../src/chain/config";
 import { moduleHash, verifyDeployment, view } from "../src/chain/payments";
 
@@ -49,16 +55,30 @@ console.log(`${network} deployment address: ${owner}`);
 
 const client = server({ rpcUrl, network });
 const ledger = await client.getLedgerInfo();
-const published = await client
-  .getAccountResource({
-    accountAddress: owner,
-    resourceType: "0x1::code::PackageRegistry",
-  })
-  .then(
-    (registry: { packages: { name: string }[] }) =>
-      registry.packages.some((p) => p.name === "paymvc"),
-    () => false,
-  );
+const record = local ? "public/local.json" : "public/deployment.json";
+
+/** The deployer's successful code-object publication with this hash, if any. */
+async function publication(hash: string) {
+  const found = await client
+    .getTransactionByHash({ transactionHash: hash })
+    .catch(() => undefined);
+  if (
+    found?.type !== "user_transaction" ||
+    !found.success ||
+    normalizeAddress(found.sender) !== owner ||
+    !("function" in found.payload) ||
+    found.payload.function !== "0x1::object_code_deployment::publish"
+  )
+    return undefined;
+  return found;
+}
+
+// A public deployment is the app's identity: wallets, the directory, and evidence refer
+// to it. So a rerun verifies the recorded deployment, and only --replace publishes anew.
+let published =
+  !process.argv.includes("--replace") && existsSync(record)
+    ? await publication(JSON.parse(readFileSync(record, "utf8")).publishHash)
+    : undefined;
 if (!published) {
   const balance = BigInt(
     await client.getBalance({
@@ -93,15 +113,17 @@ if (!published) {
       ].join("\n"),
       { mode: 0o600 },
     );
+    // deploy-object publishes into a new object whose address derives from the
+    // deployer and its sequence number, and compiles `paymvc` for that address.
     execFileSync(
       "aptos",
       [
         "move",
-        "publish",
+        "deploy-object",
         "--package-dir",
         resolve("contracts"),
-        "--named-addresses",
-        `paymvc=${owner}`,
+        "--address-name",
+        "paymvc",
         "--profile",
         "publish",
         "--assume-yes",
@@ -111,29 +133,35 @@ if (!published) {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+  // The publication is the deployer's latest transaction.
+  const { sequence_number } = await client.getAccountInfo({
+    accountAddress: owner,
+  });
+  const [latest] = await client.getAccountTransactions({
+    accountAddress: owner,
+    options: { offset: BigInt(sequence_number) - 1n, limit: 1 },
+  });
+  published = latest && (await publication(latest.hash));
+}
+if (!published) throw new Error("Publish transaction not found.");
+const pkg = objectAddress(published);
+
+/** The code object that a publication created, from its `Publish` event. */
+function objectAddress(transaction: UserTransactionResponse) {
+  const event = transaction.events.find(
+    (e) => e.type === "0x1::object_code_deployment::Publish",
+  );
+  if (!event) throw new Error("Publish event not found.");
+  return normalizeAddress(event.data.object_address);
 }
 
-// The publish transaction is the deployer's successful call to publish_package_txn.
-// It is among the deployer's first transactions; later ones fund live test users.
-const transactions = await client.getAccountTransactions({
-  accountAddress: owner,
-  options: { offset: 0, limit: 100 },
-});
-const publication = transactions.find(
-  (t) =>
-    t.type === "user_transaction" &&
-    t.success &&
-    "function" in t.payload &&
-    t.payload.function === "0x1::code::publish_package_txn",
-);
-if (!publication) throw new Error("Publish transaction not found.");
 const hash = async (moduleName: string) =>
   moduleHash(
-    (await client.getAccountModule({ accountAddress: owner, moduleName }))
+    (await client.getAccountModule({ accountAddress: pkg, moduleName }))
       .bytecode,
   );
-// Tie the published bytecode to this source: compile it for the deployer's address and
-// compare each module with the chain.
+// Tie the published bytecode to this source: compile it for the code object's address
+// and compare each module with the chain.
 execFileSync(
   "aptos",
   [
@@ -142,7 +170,7 @@ execFileSync(
     "--package-dir",
     "contracts",
     "--named-addresses",
-    `paymvc=${owner}`,
+    `paymvc=${pkg}`,
   ],
   { stdio: "inherit" },
 );
@@ -153,23 +181,24 @@ for (const name of ["credits", "paymvc"]) {
     ).toString(),
   );
   if (built !== (await hash(name)))
-    throw new Error(`The published ${name} module does not match this source.`);
+    throw new Error(
+      `The published ${name} module does not match this source. Rerun with --replace to publish a new deployment.`,
+    );
 }
 const base = {
   network,
   rpcUrl,
   chainId: ledger.chain_id,
-  package: owner,
+  package: pkg,
   modules: { credits: await hash("credits"), paymvc: await hash("paymvc") },
-  publishHash: publication.hash,
+  publishHash: published.hash,
   faucetUrl: local
     ? "http://127.0.0.1:8181"
     : "https://aptos.dev/network/faucet",
 };
-const asset = (await view(
-  { ...base, metadata: owner },
-  "credits::metadata",
-)) as { inner: string };
+const asset = (await view({ ...base, metadata: pkg }, "credits::metadata")) as {
+  inner: string;
+};
 const config = parseDeployment({
   ...base,
   metadata: normalizeAddress(asset.inner),
@@ -177,9 +206,9 @@ const config = parseDeployment({
 await verifyDeployment(config);
 mkdirSync("public", { recursive: true });
 writeFileSync(
-  local ? "public/local.json" : "public/deployment.json",
+  record,
   JSON.stringify({ ...config, rpcUrl: publicRpcUrl }, null, 2) + "\n",
 );
 console.log(
-  `Verified immutable package ${owner}; publish transaction ${publication.hash}`,
+  `Verified immutable package ${pkg}; publish transaction ${published.hash}`,
 );

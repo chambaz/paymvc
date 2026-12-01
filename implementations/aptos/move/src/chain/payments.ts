@@ -174,8 +174,10 @@ async function checkDeployment(c: Deployment) {
     })
     .parse(registry);
   const asset = z.object({ inner: address }).parse(metadata);
-  // Policy 2 is immutable: the code at this address can never change. The immutable
-  // package must hold exactly both modules, so no upgradable package can add a mint path.
+  // Policy 2 is immutable: these modules can never change, and no other module can be
+  // added to this package. The code object's owner can still publish another package at
+  // the address, but its modules cannot reach PayMVC's resources or call `credits::mint`,
+  // whose `package` visibility the compiler fixed to this package's modules.
   const immutable = packages.packages.find(
     (p) => p.name === "paymvc" && p.upgrade_policy.policy === 2,
   );
@@ -185,7 +187,6 @@ async function checkDeployment(c: Deployment) {
     credits !== c.modules.credits ||
     paymvc !== c.modules.paymvc ||
     asset.inner !== c.metadata ||
-    packages.packages.length !== 1 ||
     modules?.join() !== "credits,paymvc"
   )
     throw new Error(
