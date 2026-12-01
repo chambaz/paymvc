@@ -7,6 +7,7 @@ import {
   encodeErrorResult,
 } from "viem";
 import { readableError } from "../../src/chain/errors";
+import { creditsAbi } from "../../src/chain/generated/creditsAbi";
 import { paymvcAbi } from "../../src/chain/generated/paymvcAbi";
 import { BroadcastUnavailable } from "../../src/chain/transactions";
 
@@ -28,6 +29,15 @@ it("names a contract error found while estimating gas", () => {
   expect(readableError(reverted(data))).toBe(
     "Choose a different, registered PayMVC account.",
   );
+});
+
+it("explains a permit that set no allowance", () => {
+  const data = encodeErrorResult({
+    abi: creditsAbi,
+    errorName: "ERC20InsufficientAllowance",
+    args: [`0x${"1".repeat(40)}`, 0n, 5n],
+  });
+  expect(readableError(reverted(data))).toMatch(/signature is out of date/);
 });
 
 it("falls back to a general message for unknown revert data", () => {
