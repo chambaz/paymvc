@@ -2,6 +2,8 @@ use anchor_lang::prelude::*;
 
 /// Activity records per activity account.
 pub const ACTIVITY_PAGE: u64 = 32;
+/// Registered owners per directory account.
+pub const DIRECTORY_PAGE: u64 = 32;
 
 /// One per registered account, at `[b"profile", owner]`.
 #[account]
@@ -21,11 +23,12 @@ pub struct Directory {
     pub bump: u8,
 }
 
-/// One per registration, at `[b"member", index]`. Never moves.
+/// Up to `DIRECTORY_PAGE` registered owners, at `[b"members", page]`. Owner `i` is
+/// `owners[i % DIRECTORY_PAGE]` in page `i / DIRECTORY_PAGE`, and never moves.
 #[account]
 #[derive(InitSpace)]
-pub struct Member {
-    pub owner: Pubkey,
+pub struct Members {
+    pub owners: [Pubkey; DIRECTORY_PAGE as usize],
 }
 
 /// One transfer or request, at `[b"entry", from, operation]`.
@@ -43,7 +46,12 @@ pub struct Entry {
 
 /// Up to `ACTIVITY_PAGE` activity records of one account, at `[b"activity", owner, page]`.
 /// Record `i` is entry address `entries[i % ACTIVITY_PAGE]` in page `i / ACTIVITY_PAGE`.
-/// Pages let concurrent payments to one account land, except across a page boundary.
+///
+/// A transaction names every account before it is signed, and an account has a fixed
+/// size. A page keeps the next record's address the same for 32 records, so a count
+/// that the client read before signing goes stale only when another write crosses a
+/// page boundary. Pages do not let writes run in parallel: every write to an account's
+/// activity also writes its profile, so they take turns on that profile's write lock.
 #[account]
 #[derive(InitSpace)]
 pub struct Activity {

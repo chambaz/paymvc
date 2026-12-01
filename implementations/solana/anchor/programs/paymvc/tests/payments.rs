@@ -10,8 +10,10 @@ use anchor_spl::{
 };
 use litesvm::LiteSVM;
 use paymvc::{
-    state::{Activity, Directory, Entry, Kind, Member, Profile, State, ACTIVITY_PAGE},
-    PayError,
+    state::{
+        Activity, Directory, Entry, Kind, Members, Profile, State, ACTIVITY_PAGE, DIRECTORY_PAGE,
+    },
+    PayError, Resolved,
 };
 use solana_instruction_error::InstructionError;
 use solana_keypair::Keypair;
@@ -48,6 +50,14 @@ fn activity(owner: Pubkey, index: u64) -> Pubkey {
         owner.as_ref(),
         &(index / ACTIVITY_PAGE).to_le_bytes(),
     ])
+}
+/// The directory page that holds index `index`.
+fn members(index: u64) -> Pubkey {
+    pda(&[b"members", &(index / DIRECTORY_PAGE).to_le_bytes()])
+}
+/// The program's event authority, which signs its self-CPI events.
+fn event_authority() -> Pubkey {
+    pda(&[b"__event_authority"])
 }
 fn ix(data: impl InstructionData, accounts: impl ToAccountMetas) -> Instruction {
     Instruction::new_with_bytes(paymvc::ID, &data.data(), accounts.to_account_metas(None))
@@ -190,13 +200,15 @@ impl Demo {
                 owner: self.key(i),
                 profile: profile(self.key(i)),
                 directory: pda(&[b"directory"]),
-                member: pda(&[b"member", &self.directory().to_le_bytes()]),
+                members: members(self.directory()),
                 mint: mint(),
                 authority: pda(&[b"authority"]),
                 credits: credits(self.key(i)),
                 token_program: TOKEN_ID,
                 associated_token_program: ASSOCIATED_TOKEN_ID,
                 system_program: system_program::ID,
+                event_authority: event_authority(),
+                program: paymvc::ID,
             },
         )
     }
@@ -223,6 +235,8 @@ impl Demo {
                 to_credits: credits(to),
                 token_program: TOKEN_ID,
                 system_program: system_program::ID,
+                event_authority: event_authority(),
+                program: paymvc::ID,
             },
         )
     }
@@ -251,6 +265,8 @@ impl Demo {
                 from_activity: activity(from, self.activity_count(from)),
                 payer_activity: activity(payer, self.activity_count(payer)),
                 system_program: system_program::ID,
+                event_authority: event_authority(),
+                program: paymvc::ID,
             },
         )
     }
@@ -280,6 +296,8 @@ impl Demo {
                 payer_credits: credits(payer_key),
                 from_credits: credits(from_key),
                 token_program: TOKEN_ID,
+                event_authority: event_authority(),
+                program: paymvc::ID,
             },
         )
     }
@@ -292,6 +310,8 @@ impl Demo {
             paymvc::accounts::Decline {
                 payer: self.key(payer),
                 entry: entry(self.key(from), op),
+                event_authority: event_authority(),
+                program: paymvc::ID,
             },
         )
     }
@@ -368,26 +388,67 @@ fn registration_cannot_repeat_allocation() {
     assert_eq!(code(d.register(0)), ALREADY_IN_USE);
     assert_eq!(d.balance(0), 100);
     assert_eq!(d.directory(), 6);
-    for index in 0u64..6 {
-        let member: Member = d.read(pda(&[b"member", &index.to_le_bytes()])).unwrap();
-        assert_eq!(member.owner, d.key(index as usize));
+    let page: Members = d.read(members(0)).unwrap();
+    for index in 0..6 {
+        assert_eq!(page.owners[index], d.key(index));
     }
 }
 
 #[test]
-fn concurrent_registration_requires_a_fresh_directory_cursor() {
+fn registrations_prepared_from_one_read_land_within_a_directory_page() {
     let mut d = Demo::new();
-    let stale = d.register_ix(7);
-    d.register(6).unwrap();
-    // The member address no longer matches the directory count.
-    assert_eq!(code(d.run(7, stale)), u32::from(ErrorCode::ConstraintSeeds));
-    assert!(d.svm.get_account(&profile(d.key(7))).is_none());
-    assert!(d.svm.get_account(&credits(d.key(7))).is_none());
-    d.register(7).unwrap();
+    // Two owners build registrations from the same directory count.
+    let first = d.register_ix(6);
+    let second = d.register_ix(7);
+    d.run(6, first).unwrap();
+    d.run(7, second).unwrap();
     assert_eq!(d.directory(), 8);
-    let member: Member = d.read(pda(&[b"member", &7u64.to_le_bytes()])).unwrap();
-    assert_eq!(member.owner, d.key(7));
-    assert_eq!(d.balance(7), 100);
+    let page: Members = d.read(members(0)).unwrap();
+    assert_eq!((page.owners[6], page.owners[7]), (d.key(6), d.key(7)));
+    assert_eq!((d.balance(6), d.balance(7)), (100, 100));
+}
+
+#[test]
+fn a_stale_directory_page_fails_only_across_a_page_boundary() {
+    let mut d = Demo::new();
+    let extra: Vec<Keypair> = (0..DIRECTORY_PAGE - 6).map(|_| Keypair::new()).collect();
+    for person in &extra {
+        d.svm.airdrop(&person.pubkey(), 1_000_000_000).unwrap();
+    }
+    // Fill the first page up to its last slot with other owners.
+    let fill = |d: &mut Demo, person: &Keypair| {
+        let mut instruction = d.register_ix(0);
+        let key = person.pubkey();
+        for (meta, value) in instruction.accounts.iter_mut().zip([
+            key,
+            profile(key),
+            pda(&[b"directory"]),
+            members(d.directory()),
+            mint(),
+            pda(&[b"authority"]),
+            credits(key),
+        ]) {
+            meta.pubkey = value;
+        }
+        d.svm.expire_blockhash();
+        let msg =
+            Message::new_with_blockhash(&[instruction], Some(&key), &d.svm.latest_blockhash());
+        let tx = VersionedTransaction::try_new(VersionedMessage::Legacy(msg), &[person]).unwrap();
+        d.svm.send_transaction(tx).unwrap();
+    };
+    for person in &extra[..extra.len() - 1] {
+        fill(&mut d, person);
+    }
+    assert_eq!(d.directory(), DIRECTORY_PAGE - 1);
+    let stale = d.register_ix(6);
+    // This registration takes the page's last slot, so the next one goes to the next page.
+    fill(&mut d, extra.last().unwrap());
+    assert_eq!(code(d.run(6, stale)), anchor(ErrorCode::ConstraintSeeds));
+    assert!(d.svm.get_account(&profile(d.key(6))).is_none());
+    d.register(6).unwrap();
+    let page: Members = d.read(members(DIRECTORY_PAGE)).unwrap();
+    assert_eq!(page.owners[0], d.key(6));
+    assert_eq!(d.directory(), DIRECTORY_PAGE + 1);
 }
 
 #[test]
@@ -565,7 +626,8 @@ fn decline_needs_no_token_accounts() {
     d.run(0, close).unwrap();
     assert!(d.svm.get_account(&credits(d.key(0))).is_none());
     let instruction = d.decline_ix(0, 1, 1);
-    assert_eq!(instruction.accounts.len(), 2);
+    // The payer, the entry, and the two accounts that emit the event.
+    assert_eq!(instruction.accounts.len(), 4);
     d.run(0, instruction).unwrap();
     assert!(d.state(1, 1) == State::Declined);
 }
@@ -796,4 +858,64 @@ fn instructions_stay_well_below_the_compute_limit() {
             "{name} used {units} of {limit} compute units"
         );
     }
+}
+
+#[test]
+fn approval_recreates_a_closed_requester_token_account() {
+    let mut d = Demo::new();
+    d.request(1, 0, 1, 20).unwrap();
+    // The requester empties and closes its token account before the approval.
+    d.transfer(1, credits(d.key(2)), 100).unwrap();
+    let close = spl_token::instruction::close_account(
+        &TOKEN_ID,
+        &credits(d.key(1)),
+        &d.key(1),
+        &d.key(1),
+        &[],
+    )
+    .unwrap();
+    d.run(1, close).unwrap();
+    // The client adds an idempotent create before the approval, as here.
+    let create = anchor_spl::associated_token::spl_associated_token_account::instruction::create_associated_token_account_idempotent(
+        &d.key(0),
+        &d.key(1),
+        &mint(),
+        &TOKEN_ID,
+    );
+    d.run_signed(0, &[create, d.approve_ix(0, 1, 1)], &[])
+        .unwrap();
+    assert!(d.state(1, 1) == State::Paid);
+    assert_eq!((d.balance(0), d.balance(1)), (80, 20));
+}
+
+#[test]
+fn resolutions_emit_an_event_that_names_the_payer() {
+    use anchor_lang::{AnchorSerialize, Discriminator};
+    let mut d = Demo::new();
+    d.request(1, 0, 1, 20).unwrap();
+    d.svm.expire_blockhash();
+    let msg = Message::new_with_blockhash(
+        &[d.decline_ix(0, 1, 1)],
+        Some(&d.key(0)),
+        &d.svm.latest_blockhash(),
+    );
+    let tx = VersionedTransaction::try_new(VersionedMessage::Legacy(msg), &[&d.people[0]]).unwrap();
+    let meta = d.svm.send_transaction(tx).unwrap();
+    // `emit_cpi!` calls the program itself with the event as instruction data.
+    let mut expected = anchor_lang::event::EVENT_IX_TAG_LE.to_vec();
+    expected.extend_from_slice(Resolved::DISCRIMINATOR);
+    Resolved {
+        from: d.key(1),
+        to: d.key(0),
+        operation: [1; 32],
+        state: State::Declined,
+    }
+    .serialize(&mut expected)
+    .unwrap();
+    let emitted = meta
+        .inner_instructions
+        .iter()
+        .flatten()
+        .any(|inner| inner.instruction.data == expected);
+    assert!(emitted, "the Resolved event was not emitted");
 }

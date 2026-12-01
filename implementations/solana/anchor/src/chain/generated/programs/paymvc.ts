@@ -39,7 +39,7 @@ import {
   getActivityCodec,
   getDirectoryCodec,
   getEntryCodec,
-  getMemberCodec,
+  getMembersCodec,
   getProfileCodec,
   type Activity,
   type ActivityArgs,
@@ -47,8 +47,8 @@ import {
   type DirectoryArgs,
   type Entry,
   type EntryArgs,
-  type Member,
-  type MemberArgs,
+  type Members,
+  type MembersArgs,
   type Profile,
   type ProfileArgs,
 } from "../accounts";
@@ -96,12 +96,12 @@ export const PaymvcAccount = {
   0: "Activity",
   1: "Directory",
   2: "Entry",
-  3: "Member",
+  3: "Members",
   4: "Profile",
   Activity: 0,
   Directory: 1,
   Entry: 2,
-  Member: 3,
+  Members: 3,
   Profile: 4,
 } as const;
 
@@ -151,12 +151,12 @@ export function identifyPaymvcAccount(
     containsBytes(
       data,
       fixEncoderSize(getBytesEncoder(), 8).encode(
-        new Uint8Array([54, 19, 162, 21, 29, 166, 17, 198]),
+        new Uint8Array([18, 249, 51, 126, 240, 242, 124, 117]),
       ),
       0,
     )
   ) {
-    return PaymvcAccount.Member;
+    return PaymvcAccount.Members;
   }
   if (
     containsBytes(
@@ -172,6 +172,62 @@ export function identifyPaymvcAccount(
   throw new SolanaError(
     SOLANA_ERROR__PROGRAM_CLIENTS__FAILED_TO_IDENTIFY_ACCOUNT,
     { accountData: data, programName: "paymvc" },
+  );
+}
+
+export const PaymvcEvent = {
+  0: "Created",
+  1: "Registered",
+  2: "Resolved",
+  Created: 0,
+  Registered: 1,
+  Resolved: 2,
+} as const;
+
+export type PaymvcEvent = (typeof PaymvcEvent)[Exclude<
+  keyof typeof PaymvcEvent,
+  number
+>];
+
+export function identifyPaymvcEvent(
+  event: { data: ReadonlyUint8Array } | ReadonlyUint8Array,
+): PaymvcEvent {
+  const data = "data" in event ? event.data : event;
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(
+        new Uint8Array([65, 254, 68, 245, 102, 148, 244, 76]),
+      ),
+      0,
+    )
+  ) {
+    return PaymvcEvent.Created;
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(
+        new Uint8Array([11, 222, 10, 72, 160, 110, 165, 227]),
+      ),
+      0,
+    )
+  ) {
+    return PaymvcEvent.Registered;
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(
+        new Uint8Array([148, 46, 187, 66, 35, 1, 255, 147]),
+      ),
+      0,
+    )
+  ) {
+    return PaymvcEvent.Resolved;
+  }
+  throw new Error(
+    "The provided event could not be identified as a paymvc event.",
   );
 }
 
@@ -364,8 +420,8 @@ export type PaymvcPluginAccounts = {
     SelfFetchFunctions<DirectoryArgs, Directory>;
   entry: ReturnType<typeof getEntryCodec> &
     SelfFetchFunctions<EntryArgs, Entry>;
-  member: ReturnType<typeof getMemberCodec> &
-    SelfFetchFunctions<MemberArgs, Member>;
+  members: ReturnType<typeof getMembersCodec> &
+    SelfFetchFunctions<MembersArgs, Members>;
   profile: ReturnType<typeof getProfileCodec> &
     SelfFetchFunctions<ProfileArgs, Profile>;
 };
@@ -429,7 +485,7 @@ export function paymvcProgram(
           activity: addSelfFetchFunctions(client, getActivityCodec()),
           directory: addSelfFetchFunctions(client, getDirectoryCodec()),
           entry: addSelfFetchFunctions(client, getEntryCodec()),
-          member: addSelfFetchFunctions(client, getMemberCodec()),
+          members: addSelfFetchFunctions(client, getMembersCodec()),
           profile: addSelfFetchFunctions(client, getProfileCodec()),
         },
         instructions: {

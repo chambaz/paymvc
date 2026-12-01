@@ -9,5 +9,5 @@
 export * from "./activity";
 export * from "./directory";
 export * from "./entry";
-export * from "./member";
+export * from "./members";
 export * from "./profile";
