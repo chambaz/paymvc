@@ -28,7 +28,7 @@ const publicRpcUrl = local
   ? "http://127.0.0.1:8180/v1"
   : "https://api.testnet.aptoslabs.com/v1";
 const rpcUrl = process.env.RPC_URL ?? publicRpcUrl;
-// Publishing used 64,059 gas units (about 0.064 APT at 100 octas per unit). Keep a margin.
+// Publishing used 77,093 gas units (about 0.077 APT at 100 octas per unit). Keep a margin.
 const REQUIRED_OCTAS = 10_000_000n;
 
 mkdirSync(".local", { recursive: true, mode: 0o700 });

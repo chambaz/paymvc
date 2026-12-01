@@ -123,7 +123,7 @@ aptos move deploy-object --package-dir contracts --address-name paymvc --private
 
 1. It creates `.local/testnet-deployer.json` if needed and prints its address.
 2. If `public/deployment.json` exists, it verifies that deployment again and publishes nothing. If the record is not a code-object publication by this deployer, or the lookup fails, it stops. `npm run deploy -- --replace` publishes a new deployment instead.
-3. Before it publishes, it checks that the deployer holds at least 0.1 APT. If not, it prints the amount needed and stops. Publishing used 64,059 gas units, about 0.064 APT.
+3. Before it publishes, it checks that the deployer holds at least 0.1 APT. If not, it prints the amount needed and stops. Publishing used 77,093 gas units, about 0.077 APT.
 4. It runs `aptos move deploy-object` with a temporary CLI profile under `.local/` (mode 0600), removed afterwards. The profile holds the key and the endpoint, so neither appears on a command line. `RPC_URL` can select a keyed endpoint. `Move.toml` sets `upgrade_policy = "immutable"`.
 5. It reads the publication's hash from the CLI's JSON output and the code object's address from its `Publish` event, compiles the source for that address, and checks that both published modules match it byte for byte. Then it verifies the chain ID, the asset metadata, and the immutable policy, and writes `public/deployment.json`. The browser repeats the module hash and policy checks once per page load.
 
