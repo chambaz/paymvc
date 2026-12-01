@@ -23,8 +23,11 @@ import {
 import { deploymentKey, type Client, type Deployment } from "./config";
 import { signerFor, type Session } from "./session";
 
-/** Gas for the wallet's own work. The root gas limit adds the PayMVC call's gas to it. */
-const WALLET_GAS = gasAmount(2_000_000n);
+/**
+ * Gas for the wallet's own work. The root gas limit adds the calls' gas to it.
+ * A whole decline, wallet included, used 49k on hog-devnode 0.1.37.
+ */
+const WALLET_GAS = gasAmount(250_000n);
 /** A signed transaction can be included for this many blocks after preparation. */
 const EXPIRY_BLOCKS = 200n;
 /** The least time between two sends of the same signed bytes. */

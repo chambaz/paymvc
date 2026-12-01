@@ -27,10 +27,15 @@ import { ResultPending, transact } from "./transactions";
 
 const app = PayMVC.v0_1;
 const token = ERC20.v0_1;
+/*
+ * Gas budgets, with headroom over measured use. Whole wallet transactions on
+ * hog-devnode 0.1.37 used: register 204k, a first send 371k, request 207k,
+ * approve 214k, decline 49k. Each total bounds every call within it.
+ */
 /** Gas for one PayMVC call, including its call into the token. */
-const CALL_GAS = gasAmount(8_000_000n);
+const CALL_GAS = gasAmount(1_000_000n);
 /** Gas for one token allowance change. */
-const ALLOWANCE_GAS = gasAmount(2_000_000n);
+const ALLOWANCE_GAS = gasAmount(500_000n);
 /** Native-token base units a new wallet needs before registration: 10 native tokens. */
 const FUNDING_REQUIRED = 100_000_000n;
 /** The contract's largest `activity` page. A page must fit the runtime's return buffer. */
