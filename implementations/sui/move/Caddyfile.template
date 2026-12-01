@@ -1,5 +1,5 @@
 # Railpack's Node static-site Caddyfile, plus security and cache headers and a
-# redirect from www to the bare domain. Railpack fills in the template values at
+# redirect from the bare domain to www. Railpack fills in the template values at
 # build time. Every implementation uses this file. Only `connect-src` changes: it
 # lists the RPC hosts that the implementation calls from the browser.
 # global options
@@ -23,9 +23,9 @@
 		format json
 	}
 
-	# paymvc.com is the canonical address.
-	@www host www.paymvc.com
-	redir @www https://paymvc.com{uri} permanent
+	# www.paymvc.com is the canonical address.
+	@bare host paymvc.com
+	redir @bare https://www.paymvc.com{uri} permanent
 
 	header {
 		# Run only this site's scripts, call only the listed RPC hosts, and never load in a frame.

@@ -37,7 +37,7 @@ Run `npm run check` before you commit. It runs the type check and the Prettier c
 
 Hosted builds set every variable to the network's subdomain, for example `https://base.paymvc.com`.
 
-On Railway, Caddy serves the build with `Caddyfile.template`: Railpack's default Node template, a permanent redirect from `www.paymvc.com` to `paymvc.com`, and these headers:
+On Railway, Caddy serves the build with `Caddyfile.template`: Railpack's default Node template, a permanent redirect from `paymvc.com` to `www.paymvc.com`, and these headers:
 
 - A Content Security Policy. It allows only this site's scripts, fonts, and images, and this site's styles plus inline styles, which UI libraries set at runtime. It blocks frames, plugins, and form posts. `connect-src` lists the hosts the app may call, and `node conformance/verify.mjs` checks that it includes every deployment's `rpcUrl`.
 - HSTS, `Referrer-Policy: no-referrer`, a `Permissions-Policy` that turns off device APIs, `Cross-Origin-Opener-Policy: same-origin`, and `nosniff`.
@@ -58,7 +58,7 @@ Network marks are monochrome SVGs, applied as CSS masks so that they follow the 
 `scripts/assets.mjs` makes the favicon set and the Open Graph image in `public/`:
 
 - `favicon.svg`, `favicon.ico`, and `apple-touch-icon.png`: a "p." monogram from Inter SemiBold outlines. The SVG follows the browser's light or dark setting.
-- `og.png`: the 1200×630 link preview image, in the dark theme. All sites link to the hosted copy at <https://paymvc.com/og.png>.
+- `og.png`: the 1200×630 link preview image, in the dark theme. All sites link to the hosted copy at <https://www.paymvc.com/og.png>.
 
 The build does not make these files. After you change the script, run it and commit the outputs:
 
