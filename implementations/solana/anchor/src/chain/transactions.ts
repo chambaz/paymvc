@@ -6,7 +6,7 @@ import {
   getBase64EncodedWireTransaction,
   getSignatureFromTransaction,
   pipe,
-  setTransactionMessageFeePayerSigner,
+  setTransactionMessageFeePayer,
   setTransactionMessageLifetimeUsingBlockhash,
   signTransactionMessageWithSigners,
   signature,
@@ -107,7 +107,7 @@ export async function transact(
       .send();
     const draft = pipe(
       createTransactionMessage({ version: 0 }),
-      (m) => setTransactionMessageFeePayerSigner(signer, m),
+      (m) => setTransactionMessageFeePayer(signer.address, m),
       (m) => setTransactionMessageLifetimeUsingBlockhash(lifetime, m),
       (m) => appendTransactionMessageInstructions(ixs, m),
     );

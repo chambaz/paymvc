@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { newSession, type Session } from "../../src/chain/session";
+import { AccountRole } from "@solana/kit";
+import { newSession, signerFor, type Session } from "../../src/chain/session";
 import { parseDeployment } from "../../src/chain/config";
 import {
   ExpiredTransaction,
@@ -294,10 +295,23 @@ it("polls every 2 s and resends the saved bytes at most every 5 s", async () => 
 });
 
 describe("a new transaction", () => {
-  /** One PayMVC instruction, at index 0. */
-  const build = async () => [
-    { programAddress: config.program, data: new Uint8Array([1]) },
-  ];
+  /** One PayMVC instruction, at index 0. Like every PayMVC instruction, it carries the signer. */
+  const build = async () => {
+    const signer = await signerFor(session);
+    return [
+      {
+        programAddress: config.program,
+        data: new Uint8Array([1]),
+        accounts: [
+          {
+            address: signer.address,
+            role: AccountRole.WRITABLE_SIGNER,
+            signer,
+          },
+        ],
+      },
+    ];
+  };
   const prepare = () =>
     transact(
       config,
