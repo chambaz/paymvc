@@ -25,7 +25,7 @@ import {
   operationId,
   type Session,
 } from "../../src/chain/session";
-import { payments } from "../../src/chain/payments";
+import { payments, readDashboard } from "../../src/chain/payments";
 import { canonicalScenario, type User } from "../conformance/scenario";
 
 const config = parseDeployment(
@@ -208,6 +208,46 @@ test("canonical independent-user payments, owner-only responses, persistence and
   } finally {
     await contexts.a.close();
     await contexts.b.close();
+  }
+});
+
+test("concurrent registrations and payments to one account all land", async () => {
+  const sessions = Array.from({ length: 4 }, () => newSession(config));
+  const app = (s: Session) =>
+    payments(
+      config,
+      s,
+      () => {},
+      () => {},
+    );
+  await Promise.all(sessions.map((s) => fund(accountFor(s).address)));
+  await Promise.all(sessions.map((s) => app(s).setup()));
+  const [recipient, ...payers] = sessions;
+  const to = accountFor(recipient!).address;
+  await Promise.all(
+    payers.map((s) => {
+      const operation = operationId();
+      return app(s).execute({
+        action: "send",
+        recipient: to,
+        amount: "1",
+        id: `${accountFor(s).address}:${operation}`,
+        operation,
+      });
+    }),
+  );
+  const dashboard = await readDashboard(config, recipient!, 50);
+  expect(dashboard.balance).toBe(103n);
+  expect(dashboard.count).toBe(3n);
+  for (const s of payers) {
+    const registered = await publicClient(config).readContract({
+      address: config.address,
+      abi: paymvcAbi,
+      functionName: "registered",
+      args: [accountFor(s).address],
+    });
+    expect(registered).toBe(true);
+    expect((await readDashboard(config, s, 50)).balance).toBe(99n);
   }
 });
 
