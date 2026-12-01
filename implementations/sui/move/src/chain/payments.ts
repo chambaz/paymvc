@@ -1,5 +1,6 @@
 import { bcs } from "@mysten/sui/bcs";
 import {
+  coinWithBalance,
   Transaction,
   type TransactionArgument,
   type TransactionResult,
@@ -185,6 +186,12 @@ export async function readDashboard(c: Deployment, s: Session, limit = 50) {
       .map(toEntry),
   };
 }
+/**
+ * A coin of exactly `amount` credits for a payment. The SDK's `coinWithBalance` intent
+ * withdraws from the owner's address balance first, and adds coin objects only when
+ * outside transfers delivered credits as objects. It resolves when the transaction is
+ * built. The balance check gives a clear message before anything is signed.
+ */
 export async function paymentCoin(
   c: Deployment,
   tx: Transaction,
@@ -197,50 +204,7 @@ export async function paymentCoin(
   });
   if (BigInt(balance.balance) < amount)
     throw new Error("Not enough demo credits.");
-  const available = BigInt(balance.addressBalance);
-  const withdrawalAmount = available < amount ? available : amount;
-  const withdrawal =
-    withdrawalAmount > 0n
-      ? tx.moveCall({
-          target: "0x2::coin::redeem_funds",
-          typeArguments: [coinType(c)],
-          arguments: [
-            tx.withdrawal({ type: coinType(c), amount: withdrawalAmount }),
-          ],
-        })
-      : undefined;
-  if (withdrawalAmount === amount) return withdrawal!;
-  let cursor: string | null | undefined;
-  let total = withdrawalAmount;
-  const ids: string[] = [];
-  do {
-    const page = await server(c).listCoins({
-      owner,
-      coinType: coinType(c),
-      limit: 50,
-      cursor,
-    });
-    for (const coin of page.objects) {
-      ids.push(coin.objectId);
-      total += BigInt(coin.balance);
-      if (total >= amount) break;
-    }
-    cursor = page.hasNextPage ? page.cursor : null;
-  } while (total < amount && cursor && ids.length < 200);
-  if (total < amount)
-    throw new Error(
-      cursor
-        ? "Too many small credit coins. Consolidate them before retrying."
-        : "Not enough demo credits.",
-    );
-  const first = tx.object(ids[0]!);
-  if (withdrawal) tx.mergeCoins(first, [withdrawal]);
-  if (ids.length > 1)
-    tx.mergeCoins(
-      first,
-      ids.slice(1).map((id) => tx.object(id)),
-    );
-  return tx.splitCoins(first, [tx.pure.u64(amount)])[0];
+  return tx.add(coinWithBalance({ type: coinType(c), balance: amount }));
 }
 export function payments(
   c: Deployment,
