@@ -17,7 +17,7 @@
   },
   "funding": "Manually fund the single disposable wallet with Testnet APT. The initial estimate is 0.1 APT for registration, storage, and transaction fees. The public faucet may require authentication.",
   "history": "On-chain tables store registered addresses, entries keyed by sender and operation ID, and per-account activity keys. Native fungible-asset balances include transfers outside PayMVC.",
-  "confirmation": "Committed successful user transaction plus verified application effect. Expiry requires committed ledger time, retained history covering preparation, and a second absent-hash lookup.",
+  "confirmation": "Committed successful user transaction plus verified application effect. At one ledger version, expiry requires ledger time past expiry and an unused sequence number; a used sequence number with no effect proves the transaction did not apply. No transaction history is needed.",
   "toolchains": {
     "aptos-cli": "9.6.0",
     "node": "24.21.0",
