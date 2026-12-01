@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
   address,
+  getSolanaErrorFromTransactionError,
   SolanaError,
   SOLANA_ERROR__ACCOUNTS__ACCOUNT_NOT_FOUND,
   SOLANA_ERROR__JSON_RPC__SERVER_ERROR_NODE_UNHEALTHY,
   SOLANA_ERROR__RPC__TRANSPORT_HTTP_ERROR,
 } from "@solana/kit";
-import { readableError } from "../../src/chain/errors";
+import { instructionFailure, readableError } from "../../src/chain/errors";
 
 const httpError = (statusCode: number) =>
   new SolanaError(SOLANA_ERROR__RPC__TRANSPORT_HTTP_ERROR, {
@@ -50,5 +51,31 @@ describe("RPC failures", () => {
     expect(readableError(new Error("Not enough demo credits."))).toBe(
       "Not enough demo credits.",
     );
+  });
+});
+
+describe("on-chain failures", () => {
+  // Kit turns the RPC's transaction error into a `SolanaError`, as for a real failure.
+  const custom = (code: number) =>
+    getSolanaErrorFromTransactionError({
+      InstructionError: [1, { Custom: code }],
+    });
+  it("names the program's own errors", () => {
+    expect(instructionFailure(custom(6004))).toBe(
+      "This request has already been resolved. Refresh its status.",
+    );
+  });
+  it("explains a page that another transaction moved first", () => {
+    expect(instructionFailure(custom(2006))).toContain(
+      "Another transaction changed the same data first",
+    );
+  });
+  it("names the errors of the programs that PayMVC calls", () => {
+    expect(instructionFailure(custom(1))).toContain("Not enough demo credits");
+    expect(instructionFailure(custom(0))).toContain("already recorded");
+  });
+  it("leaves unknown failures to the general message", () => {
+    expect(instructionFailure(custom(4242))).toBeUndefined();
+    expect(instructionFailure(new Error("other"))).toBeUndefined();
   });
 });

@@ -1,4 +1,8 @@
 import {
+  estimateComputeUnitLimitFactory,
+  updateOrAppendSetComputeUnitLimitInstruction,
+} from "@solana-program/compute-budget";
+import {
   appendTransactionMessageInstructions,
   createTransactionMessage,
   getBase64EncodedWireTransaction,
@@ -11,9 +15,12 @@ import {
   type Base64EncodedWireTransaction,
   type Instruction,
   isSolanaError,
+  getSolanaErrorFromTransactionError,
   SOLANA_ERROR__RPC__TRANSPORT_HTTP_ERROR,
+  SOLANA_ERROR__TRANSACTION__FAILED_WHEN_SIMULATING_TO_ESTIMATE_COMPUTE_LIMIT,
 } from "@solana/kit";
 import { rpc, type Deployment } from "./config";
+import { instructionFailure } from "./errors";
 import { signerFor, type Session } from "./session";
 
 export class UnknownOutcome extends Error {
@@ -25,10 +32,15 @@ export class UnknownOutcome extends Error {
 }
 /** The transaction landed and failed, so nothing changed. `slot` is where it landed. */
 export class RevertedTransaction extends Error {
-  constructor(public slot?: bigint) {
-    super("The transaction failed on-chain, so nothing changed.");
+  constructor(
+    public slot?: bigint,
+    message = "The transaction failed on-chain, so nothing changed.",
+  ) {
+    super(message);
   }
 }
+/** Compute-unit headroom over the simulated use, for small differences at execution. */
+const COMPUTE_HEADROOM = 1.1;
 export class ExpiredTransaction extends Error {
   constructor() {
     super(
@@ -76,11 +88,35 @@ export async function transact(
     const { value: lifetime } = await client
       .getLatestBlockhash({ commitment: "confirmed" })
       .send();
-    const message = pipe(
+    const draft = pipe(
       createTransactionMessage({ version: 0 }),
       (m) => setTransactionMessageFeePayer(signer.address, m),
       (m) => setTransactionMessageLifetimeUsingBlockhash(lifetime, m),
       (m) => appendTransactionMessageInstructions(ixs, m),
+    );
+    // Simulation measures the compute units, and the message requests that many
+    // plus headroom instead of the default 200,000 per instruction. A smaller
+    // request is easier to schedule. A simulation that fails stops here, before
+    // anything is signed or paid for.
+    const units = await estimateComputeUnitLimitFactory({ rpc: client })(
+      draft,
+      { commitment: "confirmed" },
+    ).catch((error: unknown) => {
+      if (
+        isSolanaError(
+          error,
+          SOLANA_ERROR__TRANSACTION__FAILED_WHEN_SIMULATING_TO_ESTIMATE_COMPUTE_LIMIT,
+        )
+      )
+        throw new Error(
+          instructionFailure(error.cause) ??
+            "This step would fail on chain, so nothing was signed. Refresh and try again.",
+        );
+      throw error;
+    });
+    const message = updateOrAppendSetComputeUnitLimitInstruction(
+      Math.ceil(units * COMPUTE_HEADROOM),
+      draft,
     );
     const tx = await signTransactionMessageWithSigners(message);
     record = {
@@ -109,7 +145,10 @@ export async function transact(
     if (status.err) {
       delete s.journal[label];
       persist();
-      throw new RevertedTransaction(status.slot);
+      throw new RevertedTransaction(
+        status.slot,
+        instructionFailure(getSolanaErrorFromTransactionError(status.err)),
+      );
     }
     record.confirmed = true;
     persist();
