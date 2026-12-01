@@ -189,6 +189,20 @@ it("reads the whole dashboard at one ledger version with an absolute cursor", as
     expect(args.options).toEqual({ ledgerVersion: 42n });
 });
 
+it("reads once more at a fresh version when a node has not reached the first", async () => {
+  const s = newSession(c);
+  views.balance = "100";
+  views.activity_count = "0";
+  client.getLedgerInfo
+    .mockResolvedValueOnce({ chain_id: 2, ledger_version: "42" })
+    .mockResolvedValueOnce({ chain_id: 2, ledger_version: "43" });
+  client.view.mockRejectedValueOnce(new Error("ledger version not found"));
+  expect((await readDashboard(c, s)).balance).toBe(100n);
+  expect(client.view.mock.calls.at(-1)![0].options).toEqual({
+    ledgerVersion: 43n,
+  });
+});
+
 it("maps Move enums and the entry key to a stable row ID", async () => {
   const s = newSession(c);
   const owner = accountFor(s).address;

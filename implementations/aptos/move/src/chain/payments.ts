@@ -192,9 +192,27 @@ async function checkDeployment(c: Deployment) {
       "Deployment verification failed. Check the network and application configuration.",
     );
 }
-export async function readContacts(c: Deployment, s: Session, start: bigint) {
-  // Read the count and the pages at one ledger version, so they agree.
-  const version = BigInt((await latestLedger(c)).ledger_version);
+/**
+ * Runs `read` at the latest ledger version, so all its views agree. A load-balanced
+ * endpoint can send a view to a node that has not reached that version yet, so a failed
+ * read runs once more at a fresh version.
+ */
+async function atOneVersion<T>(
+  c: Deployment,
+  read: (version: bigint) => Promise<T>,
+) {
+  const attempt = async () =>
+    read(BigInt((await latestLedger(c)).ledger_version));
+  return attempt().catch(attempt);
+}
+export const readContacts = (c: Deployment, s: Session, start: bigint) =>
+  atOneVersion(c, (version) => contactsAt(c, s, start, version));
+async function contactsAt(
+  c: Deployment,
+  s: Session,
+  start: bigint,
+  version: bigint,
+) {
   const count = BigInt(
     integer.parse(await view(c, "paymvc::profile_count", [], version)),
   );
@@ -218,10 +236,16 @@ export async function readContacts(c: Deployment, s: Session, start: bigint) {
   }
   return { addresses, next: cursor < count ? cursor : undefined };
 }
-export async function readDashboard(c: Deployment, s: Session, limit = 50) {
+export const readDashboard = (c: Deployment, s: Session, limit = 50) =>
+  atOneVersion(c, (version) => dashboardAt(c, s, limit, version));
+/** The balance, count, and pages at one ledger version, so they agree. */
+async function dashboardAt(
+  c: Deployment,
+  s: Session,
+  limit: number,
+  version: bigint,
+) {
   const owner = accountFor(s).address;
-  // Read every view at one ledger version, so the balance, count, and pages agree.
-  const version = BigInt((await latestLedger(c)).ledger_version);
   const [balance, count] = await Promise.all([
     readBalance(c, owner, version),
     view(c, "paymvc::activity_count", [owner], version),
