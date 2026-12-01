@@ -70,16 +70,24 @@ module paymvc::paymvc {
     }
 
     #[event]
-    /// A request was paid or declined.
+    /// A request was paid or declined. `to` is the payer who resolved it.
     struct Resolved has drop, store {
         from: address,
+        to: address,
         operation: vector<u8>,
         state: State,
     }
 
-    struct App has key {
+    /// Registered addresses in registration order. Every `register` writes `count`.
+    struct Directory has key {
         profiles: Table<u64, address>,
-        profile_count: u64,
+        count: u64,
+    }
+
+    /// Every entry under its key. Only `init_module` writes this resource; new entries
+    /// are new table items. Block-STM tracks each resource as one value, so if `count`
+    /// were here, every registration would make the payments in its block run again.
+    struct Entries has key {
         entries: Table<EntryKey, Entry>,
     }
 
@@ -90,19 +98,16 @@ module paymvc::paymvc {
     }
 
     fun init_module(publisher: &signer) {
-        move_to(publisher, App {
-            profiles: table::new(),
-            profile_count: 0,
-            entries: table::new(),
-        });
+        move_to(publisher, Directory { profiles: table::new(), count: 0 });
+        move_to(publisher, Entries { entries: table::new() });
     }
 
-    public entry fun register(account: &signer) acquires App {
+    public entry fun register(account: &signer) acquires Directory {
         let owner = signer::address_of(account);
         assert!(!exists<Profile>(owner), E_ALREADY_REGISTERED);
-        let app = &mut App[@paymvc];
-        app.profiles.add(app.profile_count, owner);
-        app.profile_count += 1;
+        let directory = &mut Directory[@paymvc];
+        directory.profiles.add(directory.count, owner);
+        directory.count += 1;
         move_to(account, Profile { activity: table::new(), activity_count: 0 });
         credits::mint(owner, ALLOCATION);
         event::emit(Registered { account: owner });
@@ -110,7 +115,7 @@ module paymvc::paymvc {
 
     public entry fun send(
         sender: &signer, to: address, amount: u64, operation: vector<u8>
-    ) acquires App, Profile {
+    ) acquires Entries, Profile {
         let from = signer::address_of(sender);
         create(from, to, amount, operation, Kind::Transfer, State::Paid);
         primary_fungible_store::transfer(sender, credits::metadata(), to, amount);
@@ -118,27 +123,28 @@ module paymvc::paymvc {
 
     public entry fun request(
         requester: &signer, payer: address, amount: u64, operation: vector<u8>
-    ) acquires App, Profile {
+    ) acquires Entries, Profile {
         create(
             signer::address_of(requester), payer, amount, operation, Kind::Request, State::Pending
         );
     }
 
-    public entry fun approve(payer: &signer, from: address, operation: vector<u8>) acquires App {
+    public entry fun approve(payer: &signer, from: address, operation: vector<u8>) acquires Entries {
         let entry = pending(payer, from, operation);
         entry.state = State::Paid;
         primary_fungible_store::transfer(payer, credits::metadata(), from, entry.amount);
-        event::emit(Resolved { from, operation, state: State::Paid });
+        event::emit(Resolved { from, to: entry.to, operation, state: State::Paid });
     }
 
-    public entry fun decline(payer: &signer, from: address, operation: vector<u8>) acquires App {
-        pending(payer, from, operation).state = State::Declined;
-        event::emit(Resolved { from, operation, state: State::Declined });
+    public entry fun decline(payer: &signer, from: address, operation: vector<u8>) acquires Entries {
+        let entry = pending(payer, from, operation);
+        entry.state = State::Declined;
+        event::emit(Resolved { from, to: entry.to, operation, state: State::Declined });
     }
 
     fun create(
         from: address, to: address, amount: u64, operation: vector<u8>, kind: Kind, state: State
-    ) acquires App, Profile {
+    ) acquires Entries, Profile {
         assert!(from != to, E_INVALID_PARTICIPANTS);
         assert!(exists<Profile>(from) && exists<Profile>(to), E_NOT_REGISTERED);
         assert!(amount >= 1 && amount <= MAX_AMOUNT, E_INVALID_AMOUNT);
@@ -147,7 +153,7 @@ module paymvc::paymvc {
             E_INVALID_OPERATION
         );
         let key = EntryKey { from, operation };
-        let entries = &mut App[@paymvc].entries;
+        let entries = &mut Entries[@paymvc].entries;
         assert!(!entries.contains(key), E_OPERATION_USED);
         entries.add(key, Entry { from, to, operation, amount, kind, state });
         append_activity(from, key);
@@ -163,7 +169,7 @@ module paymvc::paymvc {
 
     /// The pending request `(from, operation)`, if `payer` is its intended payer.
     inline fun pending(payer: &signer, from: address, operation: vector<u8>): &mut Entry {
-        let entries = &mut App[@paymvc].entries;
+        let entries = &mut Entries[@paymvc].entries;
         let key = EntryKey { from, operation };
         assert!(entries.contains(key), E_NOT_FOUND);
         let entry = entries.borrow_mut(key);
@@ -178,27 +184,27 @@ module paymvc::paymvc {
     }
 
     #[view]
-    public fun profile_count(): u64 acquires App {
-        App[@paymvc].profile_count
+    public fun profile_count(): u64 acquires Directory {
+        Directory[@paymvc].count
     }
 
     #[view]
     /// Registered addresses in registration order, from index `start`.
-    public fun profiles(start: u64, limit: u64): vector<address> acquires App {
+    public fun profiles(start: u64, limit: u64): vector<address> acquires Directory {
         assert!(limit >= 1 && limit <= MAX_PAGE, E_INVALID_PAGE);
-        let app = &App[@paymvc];
+        let directory = &Directory[@paymvc];
         let result = vector[];
         let index = start;
-        while (index < app.profile_count && result.length() < limit) {
-            result.push_back(*app.profiles.borrow(index));
+        while (index < directory.count && result.length() < limit) {
+            result.push_back(*directory.profiles.borrow(index));
             index += 1;
         };
         result
     }
 
     #[view]
-    public fun entry(from: address, operation: vector<u8>): Option<Entry> acquires App {
-        let entries = &App[@paymvc].entries;
+    public fun entry(from: address, operation: vector<u8>): Option<Entry> acquires Entries {
+        let entries = &Entries[@paymvc].entries;
         let key = EntryKey { from, operation };
         if (entries.contains(key)) option::some(*entries.borrow(key)) else option::none()
     }
@@ -211,12 +217,12 @@ module paymvc::paymvc {
     #[view]
     /// Newest first: the entries of `account` with history index below `before`.
     /// Start with `before = activity_count(account)`. New entries never shift a later page.
-    public fun activity(account: address, before: u64, limit: u64): vector<Entry> acquires App, Profile {
+    public fun activity(account: address, before: u64, limit: u64): vector<Entry> acquires Entries, Profile {
         assert!(limit >= 1 && limit <= MAX_PAGE, E_INVALID_PAGE);
         let result = vector[];
         if (!exists<Profile>(account)) return result;
         let profile = &Profile[account];
-        let entries = &App[@paymvc].entries;
+        let entries = &Entries[@paymvc].entries;
         let index = if (before > profile.activity_count) profile.activity_count else before;
         while (index > 0 && result.length() < limit) {
             index -= 1;
@@ -243,9 +249,9 @@ module paymvc::paymvc {
     }
 
     #[test_only]
-    public fun resolved_event(from: address, operation: vector<u8>, paid: bool): Resolved {
+    public fun resolved_event(from: address, to: address, operation: vector<u8>, paid: bool): Resolved {
         let state = if (paid) State::Paid else State::Declined;
-        Resolved { from, operation, state }
+        Resolved { from, to, operation, state }
     }
 
     #[test_only]

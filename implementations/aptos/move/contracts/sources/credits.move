@@ -1,13 +1,12 @@
 /// PayMVC credits: a zero-decimal fungible asset in primary stores.
-/// Only `paymvc::paymvc` can mint, and it mints only during registration.
+/// Only modules in this package can mint, and `paymvc::paymvc` mints only during
+/// registration. The browser checks that the package holds exactly these two modules.
 module paymvc::credits {
     use std::option;
     use std::string;
     use aptos_framework::fungible_asset::{Self, Metadata, MintRef};
     use aptos_framework::object::{Self, Object};
     use aptos_framework::primary_fungible_store;
-
-    friend paymvc::paymvc;
 
     const NAME: vector<u8> = b"PayMVC credits";
 
@@ -34,7 +33,7 @@ module paymvc::credits {
     }
 
     /// Mint `amount` credits into the primary store of `to`.
-    friend fun mint(to: address, amount: u64) acquires Credits {
+    package fun mint(to: address, amount: u64) acquires Credits {
         let credits = &Credits[@paymvc];
         primary_fungible_store::mint(&credits.mint, to, amount);
     }
