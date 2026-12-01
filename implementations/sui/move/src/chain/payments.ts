@@ -99,6 +99,8 @@ export async function fundingBudget(c: Deployment, owner: string) {
   const { balance } = await server(c).getBalance({ owner });
   return { balance: BigInt(balance.balance), required: 100_000_000n };
 }
+/** `CoinMetadata.MetadataCapState.DELETED` in the Sui RPC: the coin's metadata can never change. */
+const METADATA_CAP_DELETED = 3;
 /** Deployments that passed verification in this page. The package cannot change. */
 const verified = new Set<string>();
 
@@ -108,17 +110,25 @@ const verified = new Set<string>();
  * `UpgradeCap`. The deploy script destroys the cap in the publish transaction
  * (`immutableDigest`). Public nodes keep about two weeks of history, so the browser cannot
  * re-check that transaction later; anyone can audit it on an explorer.
+ *
+ * The credits token is checked in the coin registry: zero decimals, and metadata that
+ * the publish deleted the cap for. A coin whose registration was never finalized has no
+ * registry metadata.
  */
 export async function verifyDeployment(c: Deployment) {
   if (verified.has(c.app)) return;
   const client = server(c);
-  const [chain, pkg, app] = await Promise.all([
+  const [chain, pkg, app, coin] = await Promise.all([
     client.getChainIdentifier(),
     client.getObject({ objectId: c.package }),
     client.getObject({ objectId: c.app }),
+    client.stateService.getCoinInfo({ coinType: coinType(c) }),
   ]);
+  const metadata = coin.response.metadata;
   if (
     chain.chainIdentifier !== c.chainIdentifier ||
+    metadata?.decimals !== 0 ||
+    metadata.metadataCapState !== METADATA_CAP_DELETED ||
     pkg.object.digest !== c.packageDigest ||
     app.object.type !== `${c.package}::paymvc::App<${coinType(c)}>` ||
     app.object.owner.$kind !== "Shared"
@@ -282,13 +292,15 @@ export function payments(
             );
           return true;
         }
-        if (
-          !found ||
-          found.kind !== "Request" ||
-          found.to !== owner ||
-          found.amount !== amount
-        )
+        if (!found)
+          throw new Error("This request was not found. Refresh and try again.");
+        if (found.kind !== "Request" || found.to !== owner)
           throw new Error("Only the intended payer can resolve this request.");
+        // An approval pays exactly the amount that the request holds on chain.
+        if (found.amount !== amount)
+          throw new Error(
+            "This request does not match the chain. Refresh and try again.",
+          );
         const expected = intent.action === "approve" ? "Paid" : "Declined";
         if (found.state !== "Pending" && found.state !== expected)
           throw new Error("This request was already resolved differently.");
