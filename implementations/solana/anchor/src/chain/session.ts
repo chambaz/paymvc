@@ -42,6 +42,8 @@ const sessionSchema = z.object({
       hash: z.string(),
       lastValidBlockHeight: z.string().regex(/^\d+$/),
       confirmed: z.boolean(),
+      /** The index of the PayMVC instruction, to read its error code. */
+      programIndex: z.number().int().nonnegative().optional(),
     }),
   ),
 });
@@ -127,5 +129,7 @@ export function operationId(label?: string) {
   const bytes = label
     ? new TextEncoder().encode(label.padEnd(32, "\0"))
     : crypto.getRandomValues(new Uint8Array(32));
+  if (bytes.length !== 32)
+    throw new Error("An operation label has at most 32 bytes.");
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }

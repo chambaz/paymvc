@@ -25,7 +25,7 @@ export async function findPayerProfilePda(
 ): Promise<ProgramDerivedAddress> {
   const {
     programAddress:
-      programAddressInput = "2LqK3mU8MZ1Hc3nBHqwhpFvH44bqbJJ9YQyEJLH6mywa" as Address<"2LqK3mU8MZ1Hc3nBHqwhpFvH44bqbJJ9YQyEJLH6mywa">,
+      programAddressInput = "FxLTNK3x1GRgMByntrM5PRaWznWMttTrAibB4cGq6Hqy" as Address<"FxLTNK3x1GRgMByntrM5PRaWznWMttTrAibB4cGq6Hqy">,
   } = config;
   const programAddress =
     typeof programAddressInput === "string"

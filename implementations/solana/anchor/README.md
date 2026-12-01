@@ -4,7 +4,7 @@ A standalone address-only payments demo using Anchor 1.2.2, Solana Kit 8.6.0, an
 
 ## 1. Run
 
-Use Node 24.21.0, Rust 1.98.1, Anchor 1.2.2, Solana 4.1.2, and platform-tools v1.57. Run commands from this directory:
+Use Node 24.21.0, Rust 1.98.1, Anchor 1.2.2, Solana 4.1.2, and platform-tools v1.57. Deployment also needs `solana-verify` 0.4.11 (`cargo install solana-verify --version 0.4.11 --locked`). Run commands from this directory:
 
 ```sh
 npm ci
@@ -38,7 +38,7 @@ The Anchor program is in `programs/paymvc/`. `npm run contracts:build` builds it
 
 | Instruction | Arguments                  | Rules                                                                                                 |
 | ----------- | -------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `register`  | none                       | The signer registers itself. Creates its profile and directory member, and mints 100 credits.         |
+| `register`  | none                       | The signer registers itself. Creates its profile and directory entry, and mints 100 credits.          |
 | `send`      | `to, amount, operation`    | The signer pays `to`. Creates a Paid Transfer entry and moves the tokens in the same instruction.     |
 | `request`   | `payer, amount, operation` | The signer asks `payer` for credits. Creates a Pending Request entry. Reserves no funds.              |
 | `approve`   | `from, operation`          | Only `entry.to`, only Pending. Transfers `amount` to `from` and marks Paid.                           |
@@ -46,19 +46,23 @@ The Anchor program is in `programs/paymvc/`. `npm run contracts:build` builds it
 
 `Entry { from, to, operation, amount, kind, state }` lives at the PDA `["entry", from, operation]`. `Kind` is `Transfer | Request` and `State` is `Pending | Paid | Declined`.
 
-The profile holds its owner and activity count. Registration atomically creates the profile, the associated token account when needed, and a numbered directory member. It mints 100 credits and increments the directory count.
+The profile holds its owner and activity count. Registration atomically creates the profile and the associated token account when needed, writes the owner into the directory, mints 100 credits, and increments the directory count.
 
-The directory has a count account and one immutable member account per registration index. The client reads at most six members to show five other users, omitting self. Registration order is stable.
+The directory has a count account and directory accounts `["members", page]` of 32 owners each. Index `i` is in page `i / 32`, at position `i % 32`, and never moves. A registration creates the page that holds its index when it does not exist yet (`init_if_needed`). The client reads at most six owners to show five other users, omitting self. Registration order is stable.
+
+The instructions emit `Registered`, `Created`, and `Resolved` events with `emit_cpi!`: the program calls itself with the event as instruction data, so an indexer reads it from the transaction's inner instructions. Log-based `emit!` would be cheaper, but an RPC can truncate logs. `Resolved` names the requester and the payer. The app reads accounts, not events.
 
 Each participant has activity accounts `["activity", owner, page]` of 32 records each. Record `i` is in page `i / 32`, at position `i % 32`, and points to an entry. A payment creates the page that holds a participant's next record when it does not exist yet (`init_if_needed`). The client reads activity with an absolute cursor: a read holds the records with index < `before`, newest first, at most 50. It starts with `before = activity_count`. A new record gets a higher index, so it never shifts a later read. Requests update their original entry, so a paid request keeps its position.
 
-The client chooses the activity accounts from the counts it read before signing. Payments to the same person by other users land in the same page, so they do not conflict. Only a concurrent record that fills a page makes a prepared payment fail, because its next record then belongs to the next page. A concurrent registration can also invalidate a prepared directory index. Transactions skip preflight, so the stale transaction lands as a confirmed failure. It does not allocate credits, add membership, or move funds, and it clears the saved transaction. Explicit retry then reads the current counts and signs a new transaction.
+**Concurrency.** A transaction names every account it uses before it is signed, and an account has a fixed size. So the client chooses the directory and activity pages from the counts it read before signing. A page keeps the next record's address the same for 32 records: registrations or payments prepared from the same count land in the same page. Only a concurrent write that crosses a page boundary makes a prepared transaction fail, because its next record then belongs to the next page. Pages do not make writes run in parallel. Every payment writes both participants' profiles, and every registration writes the directory count, so those transactions take turns on the account's write lock; Solana queues them, it does not fail them.
+
+Before signing, the client simulates the transaction. A stale page fails there, and nothing is signed. If the page moves between simulation and inclusion, the transaction lands as a confirmed failure. It does not allocate credits, add membership, or move funds, and it clears the saved transaction. The client reads the failure's error code and says that another transaction changed the same data first. Explicit retry reads the current counts and signs a new transaction.
 
 The two 1 KB activity accounts in `send` and `request` are boxed, so the instruction stays within the 4 KB stack frame. `npm run contracts:build` fails if any function exceeds it, because `anchor build` only prints that error.
 
 ### Native differences from the canonical interface
 
-- **Reads are account reads.** Solana programs do not return data to clients. The client reads the profile, directory, member, activity, and entry accounts directly. `registered`, `profile_count`, `profiles`, `entry`, `activity_count`, and `activity` are account reads in `src/chain/payments.ts`. `entry(from, operation)` is a fetch of the entry PDA that may not exist.
+- **Reads are account reads.** Solana programs do not return data to clients. The client reads the profile, directory, activity, and entry accounts directly. `registered`, `profile_count`, `profiles`, `entry`, `activity_count`, and `activity` are account reads in `src/chain/payments.ts`. `entry(from, operation)` is a fetch of the entry PDA that may not exist.
 - **Accounts are explicit.** Each instruction lists the accounts it reads or writes. The client passes the activity accounts, because their addresses depend on the current activity counts. The generated client derives the other accounts from the arguments.
 - **Some errors come from the account runtime.** The program raises `InvalidParticipants`, `InvalidAmount`, `InvalidOperation`, `Unauthorized`, and `NotPending`. The other canonical errors are native:
 
@@ -70,7 +74,17 @@ The two 1 KB activity accounts in `send` and `request` are boxed, so the instruc
   | NotFound          | Anchor `AccountNotInitialized` (3012) | A missing entry account                                                       |
   | InvalidPage       | none                                  | There is no read instruction. The client limits each read to 1 to 50 records. |
 
-- **`approve` and `decline` take `from` and `operation`** only to derive the entry address. The account constraints use them; the handlers do not.
+  The client maps these codes, Anchor's `ConstraintSeeds` (2006) for a stale page, and SPL Token's `InsufficientFunds` (1) to messages, using the error constants of the generated client.
+
+- **`approve` and `decline` take `from` and `operation`** to derive the entry address, and to name the requester in the `Resolved` event.
+
+### Tools this reference does not use
+
+- **Token-2022.** SPL Token has every feature the app needs and costs about 100 compute units per transfer. Token-2022 metadata would let wallets name the token, at the cost of more compute and larger accounts.
+- **Address lookup tables.** A `send` that creates the receiver's token account uses 16 accounts, well inside the transaction size limit.
+- **Durable nonces.** They remove blockhash expiry, which the recovery proof relies on. Proving that a nonce transaction cannot land would need an extra nonce advance.
+- **Zero-copy accounts.** They would save some compute on the 1 KB pages, at the cost of readability.
+- **Pinocchio.** A framework-free program uses far fewer compute units. It belongs in its own implementation, not in this Anchor reference.
 
 ## 3. Token model
 
@@ -89,9 +103,9 @@ Once per page load, before the first operation, the client checks the mint owner
 
 Fund the displayed address with Devnet SOL through the linked faucet before registration. Faucets may require sign-in or impose limits.
 
-The funding estimate includes rent for the profile, token account, and directory member, rent for eight entries and two activity accounts, and fees. It is at least 0.05 SOL. The wallet is saved before funding or transactions start. Before it signs a payment, the client checks that the wallet can pay the fee and the rent of the accounts that the payment creates. If not, it asks for more SOL and signs nothing.
+The funding estimate includes rent for the profile, token account, and a directory page (the registration at each 32nd index creates the page and pays its rent), rent for eight entries and two activity accounts, and fees. It is at least 0.05 SOL. The wallet is saved before funding or transactions start. Before it signs a payment, the client checks that the wallet can pay the fee and the rent of the accounts that the payment creates. If not, it asks for more SOL and signs nothing.
 
-Transactions set no priority fee, so they use the default compute unit limit at no extra cost. `tests/payments.rs` checks that each instruction stays well below it.
+Before signing, the client simulates each transaction and sets its compute unit limit to the simulated use plus 10% (`SetComputeUnitLimit` from `@solana-program/compute-budget`). The simulation waits for a node at or after the newest slot that the transaction's instructions were built from, so a lagging node cannot fail it. If the simulation fails because an earlier attempt already made the change, the client reads the state at the simulation's slot and reports the earlier success. Without it, a transaction requests 200,000 units per instruction; a smaller request is easier to schedule. Transactions set no priority fee: Devnet does not need one. On mainnet, add `SetComputeUnitPrice` from `getRecentPrioritizationFees`. Measured use: `register` about 56,000 units, `send` 54,000, `request` 34,000, `approve` 23,000, and `decline` 7,000. Most of it is Anchor deriving the PDA and associated token addresses that the account constraints check; SPL token transfers cost about 100 units since p-token. `tests/payments.rs` checks that each instruction stays well below its bound.
 
 ## 5. Confirmation and recovery
 
@@ -100,7 +114,8 @@ The general policy is in [transaction recovery](../../../docs/recovery.md).
 - Signed bytes, the signature, and `lastValidBlockHeight` are saved before broadcast.
 - Confirmation requires a `confirmed` signature status and the expected program state. It is not finality.
 - Retry checks the original signature and may rebroadcast the same bytes.
-- The client polls the signature status every 2 s and rebroadcasts the saved bytes at most every 5 s. A failed read is not proof of anything: the client keeps waiting for up to 90 s, then reports an unknown outcome.
+- The client polls the signature status every 2 s and rebroadcasts the saved bytes at most every 5 s. A failed read is not proof of anything: the client keeps waiting for up to 120 s, then reports an unknown outcome. A blockhash lives about 150 blocks, 60 to 90 s, and finalization trails by about 13 s, so the wait usually outlasts a proof of expiry.
+- **Reorganizations.** `confirmed` means that a supermajority of stake voted for the block (optimistic confirmation). No optimistically confirmed block has been rolled back on Solana, but it is not finality; `finalized` is about 13 s later. The app reports success at `confirmed`, reads the expected state at that slot, and then removes the saved transaction. If a confirmed block were abandoned, a payment that the app had reported would disappear, and nothing saved would show it. Keeping the record until `finalized` would close that gap, at the cost of a slower confirmation.
 - The public devnet RPC limits requests per IP address. Every RPC client retries an HTTP 429 or 503 response up to four times. It waits for `Retry-After` when the response has it, up to 15 s, otherwise 1, 2, 4, and 8 s. Browsers cannot read devnet's `Retry-After`, so this fallback (15 s in total) must outlast devnet's 10 s block.
 - A new signature is allowed only after the finalized block height passes the saved expiry and a second history lookup finds no transaction. That lookup counts only if its context slot is at or after the finalized slot, because the public RPC balances requests across nodes that can lag. A confirmed failure also permits explicit retry.
 - After confirmation, the client reads the expected state with `minContextSlot` set to the confirmation slot, so a lagging node cannot hide it.
@@ -108,9 +123,11 @@ The general policy is in [transaction recovery](../../../docs/recovery.md).
 
 Setup makes one automatic recheck after five seconds for an unknown outcome or a delayed registration result. Interactive operations make one recheck for delayed application state. Further recovery needs user action.
 
-Failed reads keep the last balance with a stale indicator. Activity reads use `confirmed` commitment in batches of at most 50. Separate reads are not an atomic snapshot.
+Failed reads keep the last balance with a stale indicator. The client reads the profile and the token account with one `getMultipleAccounts` call, which is one snapshot at one slot. Reads that depend on it, such as activity pages and their entries, or directory pages after the count, pass that slot as `minContextSlot`, so a lagging node refuses them instead of answering from older state. Activity reads use `confirmed` commitment in batches of at most 50.
 
-The network genesis hash, the program, and the mint settings are verified once per page load, before the first operation. The program must be owned by the upgradeable loader with no upgrade authority, so it cannot change under existing sessions. Sessions bind to the genesis hash and program address. A new program version needs a new program address.
+The network genesis hash, the program, and the mint settings are verified once per page load, before the first operation. The program must be owned by the upgradeable loader with no upgrade authority, so it cannot change under existing sessions; only a local deployment may use the all-zero authority that a local validator stores. Sessions bind to the genesis hash and program address. A new program version needs a new program address.
+
+The browser does not download the program to hash it. The deploy script checks that the deployed program hashes like the local build (`solana-verify`), and the record keeps that `programHash`. Anyone can compare it with `solana-verify get-program-hash <program>`.
 
 Keys stay in browser storage and local signing inputs. Web Locks permit one writer tab. Reset removes this session's local access. It cannot cancel transactions or remove chain state. Signing keys never belong in logs, URLs, APIs, commits, or test artifacts.
 
@@ -131,7 +148,8 @@ solana program deploy target/deploy/paymvc.so --program-id .local/paymvc-program
 - The deploy script uses `.local/deployer.json` and the buffer key `.local/paymvc-buffer.json`. It prints the deployer address and balance. Rent is (bytes + 128) × 6,960 lamports per account. For the current 295 KB program, the buffer and the program data need about 2.1 SOL each, so the deployer needs about 4.2 SOL plus fees. The buffer rent returns after deployment.
 - If an upload stops, rerun. The CLI resumes into the same buffer. If the program is already deployed, a rerun skips the upload and continues with initialization.
 - The CLI reads the endpoint and the deployer key path from `.local/solana-cli.yml`, mode 0600, so the endpoint never appears on a command line.
-- Initialization signs with the deployer key, saves the signed bytes before broadcast, and reconciles them on rerun. It writes the verified configuration to `public/deployment.json`.
+- After the upload, the script compares `solana-verify get-program-hash` for the deployed program with `solana-verify get-executable-hash` for the local build, and stops if they differ. This check reads the public Devnet endpoint, because `solana-verify` takes the endpoint on its command line.
+- Initialization signs with the deployer key, saves the signed bytes before broadcast, and reconciles them on rerun. Like the browser, it treats a missing transaction as expired only when the lookup comes from a node at or after the finalized slot. It writes the verified configuration, with the program hash, to `public/deployment.json`.
 - `RPC_URL` selects the Devnet endpoint that the deploy scripts use, for example a keyed provider. It never goes in the deployment record, which always has the public Devnet URL. Keep all keys private.
 
 ## 7. Verification

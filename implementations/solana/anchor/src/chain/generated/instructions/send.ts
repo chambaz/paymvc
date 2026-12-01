@@ -78,6 +78,8 @@ export type SendInstruction<
     "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
   TAccountSystemProgram extends string | AccountMeta<string> =
     "11111111111111111111111111111111",
+  TAccountEventAuthority extends string | AccountMeta<string> = string,
+  TAccountProgram extends string | AccountMeta<string> = string,
   TRemainingAccounts extends readonly AccountMeta<string>[] = [],
 > = Instruction<TProgram> &
   InstructionWithData<ReadonlyUint8Array> &
@@ -116,6 +118,12 @@ export type SendInstruction<
       TAccountSystemProgram extends string
         ? ReadonlyAccount<TAccountSystemProgram>
         : TAccountSystemProgram,
+      TAccountEventAuthority extends string
+        ? ReadonlyAccount<TAccountEventAuthority>
+        : TAccountEventAuthority,
+      TAccountProgram extends string
+        ? ReadonlyAccount<TAccountProgram>
+        : TAccountProgram,
       ...TRemainingAccounts,
     ]
   >;
@@ -179,6 +187,9 @@ export type SendAsyncInput<
     InstructionAccountInput,
   TAccountSystemProgram extends InstructionAccountInput =
     InstructionAccountInput,
+  TAccountEventAuthority extends InstructionAccountInput =
+    InstructionAccountInput,
+  TAccountProgram extends InstructionAccountInput = InstructionAccountInput,
 > = {
   from: TAccountFrom;
   /** The profile seeds prove that both participants are registered. */
@@ -186,7 +197,8 @@ export type SendAsyncInput<
   toProfile?: TAccountToProfile;
   /**
    * `init` fails if `(from, operation)` was used. The participant check runs here,
-   * before the activity accounts are created, so a self-payment fails with InvalidParticipants.
+   * before the activity accounts are created, so a self-payment fails with
+   * InvalidParticipants. Anchor would also reject the duplicate mutable profile.
    */
   entry?: TAccountEntry;
   fromActivity: TAccountFromActivity;
@@ -196,6 +208,8 @@ export type SendAsyncInput<
   toCredits?: TAccountToCredits;
   tokenProgram?: TAccountTokenProgram;
   systemProgram?: TAccountSystemProgram;
+  eventAuthority: TAccountEventAuthority;
+  program: TAccountProgram;
   to: SendInstructionDataArgs["to"];
   amount: SendInstructionDataArgs["amount"];
   operation: SendInstructionDataArgs["operation"];
@@ -213,6 +227,8 @@ export async function getSendInstructionAsync<
   TAccountToCredits extends InstructionAccountInput,
   TAccountTokenProgram extends InstructionAccountInput,
   TAccountSystemProgram extends InstructionAccountInput,
+  TAccountEventAuthority extends InstructionAccountInput,
+  TAccountProgram extends InstructionAccountInput,
   TProgramAddress extends Address = typeof PAYMVC_PROGRAM_ADDRESS,
 >(
   input: SendAsyncInput<
@@ -226,7 +242,9 @@ export async function getSendInstructionAsync<
     TAccountFromCredits,
     TAccountToCredits,
     TAccountTokenProgram,
-    TAccountSystemProgram
+    TAccountSystemProgram,
+    TAccountEventAuthority,
+    TAccountProgram
   >,
   config?: {
     programAddress?: TProgramAddress | { readonly address: TProgramAddress };
@@ -277,6 +295,14 @@ export async function getSendInstructionAsync<
     ResolvedInstructionAccountMeta<
       TAccountSystemProgram,
       InstructionAccountInputAddress<TAccountSystemProgram>
+    >,
+    ResolvedInstructionAccountMeta<
+      TAccountEventAuthority,
+      InstructionAccountInputAddress<TAccountEventAuthority>
+    >,
+    ResolvedInstructionAccountMeta<
+      TAccountProgram,
+      InstructionAccountInputAddress<TAccountProgram>
     >
   >
 > {
@@ -332,6 +358,16 @@ export async function getSendInstructionAsync<
     },
     systemProgram: {
       value: input.systemProgram ?? null,
+      isSigner: false,
+      isWritable: false,
+    },
+    eventAuthority: {
+      value: input.eventAuthority ?? null,
+      isSigner: false,
+      isWritable: false,
+    },
+    program: {
+      value: input.program ?? null,
       isSigner: false,
       isWritable: false,
     },
@@ -444,6 +480,8 @@ export async function getSendInstructionAsync<
       getAccountMeta("toCredits", accounts.toCredits),
       getAccountMeta("tokenProgram", accounts.tokenProgram),
       getAccountMeta("systemProgram", accounts.systemProgram),
+      getAccountMeta("eventAuthority", accounts.eventAuthority),
+      getAccountMeta("program", accounts.program),
     ],
     data: getSendInstructionDataEncoder().encode(
       args as SendInstructionDataArgs,
@@ -494,6 +532,14 @@ export async function getSendInstructionAsync<
     ResolvedInstructionAccountMeta<
       TAccountSystemProgram,
       InstructionAccountInputAddress<TAccountSystemProgram>
+    >,
+    ResolvedInstructionAccountMeta<
+      TAccountEventAuthority,
+      InstructionAccountInputAddress<TAccountEventAuthority>
+    >,
+    ResolvedInstructionAccountMeta<
+      TAccountProgram,
+      InstructionAccountInputAddress<TAccountProgram>
     >
   >);
 }
@@ -513,6 +559,9 @@ export type SendInput<
     InstructionAccountInput,
   TAccountSystemProgram extends InstructionAccountInput =
     InstructionAccountInput,
+  TAccountEventAuthority extends InstructionAccountInput =
+    InstructionAccountInput,
+  TAccountProgram extends InstructionAccountInput = InstructionAccountInput,
 > = {
   from: TAccountFrom;
   /** The profile seeds prove that both participants are registered. */
@@ -520,7 +569,8 @@ export type SendInput<
   toProfile: TAccountToProfile;
   /**
    * `init` fails if `(from, operation)` was used. The participant check runs here,
-   * before the activity accounts are created, so a self-payment fails with InvalidParticipants.
+   * before the activity accounts are created, so a self-payment fails with
+   * InvalidParticipants. Anchor would also reject the duplicate mutable profile.
    */
   entry: TAccountEntry;
   fromActivity: TAccountFromActivity;
@@ -530,6 +580,8 @@ export type SendInput<
   toCredits: TAccountToCredits;
   tokenProgram?: TAccountTokenProgram;
   systemProgram?: TAccountSystemProgram;
+  eventAuthority: TAccountEventAuthority;
+  program: TAccountProgram;
   to: SendInstructionDataArgs["to"];
   amount: SendInstructionDataArgs["amount"];
   operation: SendInstructionDataArgs["operation"];
@@ -547,6 +599,8 @@ export function getSendInstruction<
   TAccountToCredits extends InstructionAccountInput,
   TAccountTokenProgram extends InstructionAccountInput,
   TAccountSystemProgram extends InstructionAccountInput,
+  TAccountEventAuthority extends InstructionAccountInput,
+  TAccountProgram extends InstructionAccountInput,
   TProgramAddress extends Address = typeof PAYMVC_PROGRAM_ADDRESS,
 >(
   input: SendInput<
@@ -560,7 +614,9 @@ export function getSendInstruction<
     TAccountFromCredits,
     TAccountToCredits,
     TAccountTokenProgram,
-    TAccountSystemProgram
+    TAccountSystemProgram,
+    TAccountEventAuthority,
+    TAccountProgram
   >,
   config?: {
     programAddress?: TProgramAddress | { readonly address: TProgramAddress };
@@ -610,6 +666,14 @@ export function getSendInstruction<
   ResolvedInstructionAccountMeta<
     TAccountSystemProgram,
     InstructionAccountInputAddress<TAccountSystemProgram>
+  >,
+  ResolvedInstructionAccountMeta<
+    TAccountEventAuthority,
+    InstructionAccountInputAddress<TAccountEventAuthority>
+  >,
+  ResolvedInstructionAccountMeta<
+    TAccountProgram,
+    InstructionAccountInputAddress<TAccountProgram>
   >
 > {
   // Program address.
@@ -667,6 +731,16 @@ export function getSendInstruction<
       isSigner: false,
       isWritable: false,
     },
+    eventAuthority: {
+      value: input.eventAuthority ?? null,
+      isSigner: false,
+      isWritable: false,
+    },
+    program: {
+      value: input.program ?? null,
+      isSigner: false,
+      isWritable: false,
+    },
   };
   const accounts = originalAccounts as Record<
     keyof typeof originalAccounts,
@@ -699,6 +773,8 @@ export function getSendInstruction<
       getAccountMeta("toCredits", accounts.toCredits),
       getAccountMeta("tokenProgram", accounts.tokenProgram),
       getAccountMeta("systemProgram", accounts.systemProgram),
+      getAccountMeta("eventAuthority", accounts.eventAuthority),
+      getAccountMeta("program", accounts.program),
     ],
     data: getSendInstructionDataEncoder().encode(
       args as SendInstructionDataArgs,
@@ -749,6 +825,14 @@ export function getSendInstruction<
     ResolvedInstructionAccountMeta<
       TAccountSystemProgram,
       InstructionAccountInputAddress<TAccountSystemProgram>
+    >,
+    ResolvedInstructionAccountMeta<
+      TAccountEventAuthority,
+      InstructionAccountInputAddress<TAccountEventAuthority>
+    >,
+    ResolvedInstructionAccountMeta<
+      TAccountProgram,
+      InstructionAccountInputAddress<TAccountProgram>
     >
   >);
 }
@@ -765,7 +849,8 @@ export type ParsedSendInstruction<
     toProfile: TAccountMetas[2];
     /**
      * `init` fails if `(from, operation)` was used. The participant check runs here,
-     * before the activity accounts are created, so a self-payment fails with InvalidParticipants.
+     * before the activity accounts are created, so a self-payment fails with
+     * InvalidParticipants. Anchor would also reject the duplicate mutable profile.
      */
     entry: TAccountMetas[3];
     fromActivity: TAccountMetas[4];
@@ -775,6 +860,8 @@ export type ParsedSendInstruction<
     toCredits: TAccountMetas[8];
     tokenProgram: TAccountMetas[9];
     systemProgram: TAccountMetas[10];
+    eventAuthority: TAccountMetas[11];
+    program: TAccountMetas[12];
   };
   data: SendInstructionData;
 };
@@ -787,12 +874,12 @@ export function parseSendInstruction<
     InstructionWithAccounts<TAccountMetas> &
     InstructionWithData<ReadonlyUint8Array>,
 ): ParsedSendInstruction<TProgram, TAccountMetas> {
-  if (instruction.accounts.length < 11) {
+  if (instruction.accounts.length < 13) {
     throw new SolanaError(
       SOLANA_ERROR__PROGRAM_CLIENTS__INSUFFICIENT_ACCOUNT_METAS,
       {
         actualAccountMetas: instruction.accounts.length,
-        expectedAccountMetas: 11,
+        expectedAccountMetas: 13,
       },
     );
   }
@@ -816,6 +903,8 @@ export function parseSendInstruction<
       toCredits: getNextAccount(),
       tokenProgram: getNextAccount(),
       systemProgram: getNextAccount(),
+      eventAuthority: getNextAccount(),
+      program: getNextAccount(),
     },
     data: getSendInstructionDataDecoder().decode(instruction.data),
   };
