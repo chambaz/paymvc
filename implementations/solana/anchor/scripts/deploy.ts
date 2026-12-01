@@ -87,12 +87,21 @@ const hash = (args: string[]) =>
     .split("\n")
     .at(-1)!;
 const programHash = hash(["get-executable-hash", "target/deploy/paymvc.so"]);
-const deployedHash = hash([
-  "get-program-hash",
-  "--url",
-  "https://api.devnet.solana.com",
-  PAYMVC_PROGRAM_ADDRESS,
-]);
+// A node behind the deployment may not have the program yet, so read it a few times.
+let deployedHash = "";
+for (let attempt = 0; attempt < 5 && deployedHash !== programHash; attempt++) {
+  if (attempt) await new Promise((resolve) => setTimeout(resolve, 3_000));
+  try {
+    deployedHash = hash([
+      "get-program-hash",
+      "--url",
+      "https://api.devnet.solana.com",
+      PAYMVC_PROGRAM_ADDRESS,
+    ]);
+  } catch {
+    deployedHash = "";
+  }
+}
 if (deployedHash !== programHash)
   throw new Error(
     `The deployed program hash ${deployedHash} differs from the local build ${programHash}.`,

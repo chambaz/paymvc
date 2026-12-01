@@ -888,34 +888,73 @@ fn approval_recreates_a_closed_requester_token_account() {
     assert_eq!((d.balance(0), d.balance(1)), (80, 20));
 }
 
-#[test]
-fn resolutions_emit_an_event_that_names_the_payer() {
-    use anchor_lang::{AnchorSerialize, Discriminator};
-    let mut d = Demo::new();
-    d.request(1, 0, 1, 20).unwrap();
-    d.svm.expire_blockhash();
-    let msg = Message::new_with_blockhash(
-        &[d.decline_ix(0, 1, 1)],
-        Some(&d.key(0)),
-        &d.svm.latest_blockhash(),
-    );
-    let tx = VersionedTransaction::try_new(VersionedMessage::Legacy(msg), &[&d.people[0]]).unwrap();
-    let meta = d.svm.send_transaction(tx).unwrap();
-    // `emit_cpi!` calls the program itself with the event as instruction data.
-    let mut expected = anchor_lang::event::EVENT_IX_TAG_LE.to_vec();
-    expected.extend_from_slice(Resolved::DISCRIMINATOR);
-    Resolved {
-        from: d.key(1),
-        to: d.key(0),
-        operation: [1; 32],
-        state: State::Declined,
+/// The self-CPI data that `emit_cpi!` writes for `event`.
+fn event_data<E: anchor_lang::Discriminator + anchor_lang::AnchorSerialize>(event: E) -> Vec<u8> {
+    let mut data = anchor_lang::event::EVENT_IX_TAG_LE.to_vec();
+    data.extend_from_slice(E::DISCRIMINATOR);
+    event.serialize(&mut data).unwrap();
+    data
+}
+
+impl Demo {
+    /// Runs one instruction and returns the data of its inner instructions.
+    fn inner(&mut self, actor: usize, instruction: Instruction) -> Vec<Vec<u8>> {
+        self.svm.expire_blockhash();
+        let msg = Message::new_with_blockhash(
+            &[instruction],
+            Some(&self.key(actor)),
+            &self.svm.latest_blockhash(),
+        );
+        let tx =
+            VersionedTransaction::try_new(VersionedMessage::Legacy(msg), &[&self.people[actor]])
+                .unwrap();
+        let meta = self.svm.send_transaction(tx).unwrap();
+        meta.inner_instructions
+            .into_iter()
+            .flatten()
+            .map(|inner| inner.instruction.data)
+            .collect()
     }
-    .serialize(&mut expected)
-    .unwrap();
-    let emitted = meta
-        .inner_instructions
-        .iter()
-        .flatten()
-        .any(|inner| inner.instruction.data == expected);
-    assert!(emitted, "the Resolved event was not emitted");
+}
+
+/// `emit_cpi!` calls the program itself with each event as instruction data, so
+/// indexers read events from inner instructions.
+#[test]
+fn every_change_emits_an_event_that_names_both_participants() {
+    use paymvc::{Created, Registered};
+    let mut d = Demo::new();
+    let (a, b) = (d.key(0), d.key(1));
+    let registered = d.inner(6, d.register_ix(6));
+    assert!(registered.contains(&event_data(Registered { account: d.key(6) })));
+    let sent = d.inner(0, d.send_ix(0, 1, 1, 7));
+    assert!(sent.contains(&event_data(Created {
+        from: a,
+        to: b,
+        operation: [1; 32],
+        amount: 7,
+        kind: Kind::Transfer,
+    })));
+    let requested = d.inner(1, d.request_ix(1, 0, 2, 20));
+    assert!(requested.contains(&event_data(Created {
+        from: b,
+        to: a,
+        operation: [2; 32],
+        amount: 20,
+        kind: Kind::Request,
+    })));
+    let approved = d.inner(0, d.approve_ix(0, 1, 2));
+    assert!(approved.contains(&event_data(Resolved {
+        from: b,
+        to: a,
+        operation: [2; 32],
+        state: State::Paid,
+    })));
+    d.request(1, 0, 3, 5).unwrap();
+    let declined = d.inner(0, d.decline_ix(0, 1, 3));
+    assert!(declined.contains(&event_data(Resolved {
+        from: b,
+        to: a,
+        operation: [3; 32],
+        state: State::Declined,
+    })));
 }

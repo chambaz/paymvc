@@ -31,27 +31,35 @@ const payErrors: Record<number, string> = {
 
 /**
  * The message for an instruction error, from a simulation or a landed transaction.
- * Kit turns both into the same `SolanaError`. The codes come from three places:
- * the program's `PayError`, Anchor's account checks, and the programs it calls.
+ * Kit turns both into the same `SolanaError`. Codes from Anchor and the program are
+ * unique. Small codes come from the programs that PayMVC calls, and other programs
+ * use them too, so they are read only from the PayMVC instruction (`programIndex`).
  */
-export function instructionFailure(error: unknown): string | undefined {
+export function instructionFailure(
+  error: unknown,
+  programIndex?: number,
+): string | undefined {
   if (!isSolanaError(error, SOLANA_ERROR__INSTRUCTION_ERROR__CUSTOM))
     return undefined;
-  const { code } = error.context;
+  const { code, index } = error.context;
   if (payErrors[code]) return payErrors[code];
   switch (code) {
-    // The System Program: `init` on an account that exists.
-    case 0:
-      return "This was already recorded. Refresh to see it.";
-    // SPL Token: the payer's balance is too low.
-    case 1:
-      return "Not enough demo credits. No payment was completed.";
     // A directory or activity page that the client derived from a count that
     // another transaction moved across a page boundary.
     case CONSTRAINT_SEEDS:
       return "Another transaction changed the same data first, so this one failed and nothing changed. Retry.";
     case ACCOUNT_NOT_INITIALIZED:
       return "A PayMVC account that this step needs was not found. Refresh and try again.";
+  }
+  if (index !== programIndex) return undefined;
+  switch (code) {
+    // The System Program: `init` on an account that exists.
+    case 0:
+      return "This was already recorded. Refresh to see it.";
+    // SPL Token's InsufficientFunds, or the System Program's lamport shortfall
+    // when `init` pays rent.
+    case 1:
+      return "Not enough demo credits or SOL for this step. Nothing changed.";
     default:
       return undefined;
   }

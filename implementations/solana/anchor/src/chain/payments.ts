@@ -20,7 +20,6 @@ import {
   TOKEN_PROGRAM_ADDRESS,
 } from "@solana-program/token";
 import {
-  fetchProfile,
   fetchMaybeProfile,
   fetchMaybeEntry,
   fetchEntry,
@@ -53,6 +52,7 @@ import {
   transact,
   ResultPending,
   RevertedTransaction,
+  SimulationFailed,
   type Progress,
 } from "./transactions";
 
@@ -237,9 +237,10 @@ export async function fundingBudget(c: Deployment, visitor: Address) {
  */
 async function credits(c: Deployment, owner: Address) {
   const {
+    slot,
     accounts: [account],
   } = await snapshot(c, [await tokenAddress(c, owner)]);
-  return tokenBalance(c, owner, account!);
+  return { slot, balance: await tokenBalance(c, owner, account!) };
 }
 /** The verified balance of `owner`'s associated token account, read as `account`. */
 async function tokenBalance(
@@ -264,8 +265,8 @@ const pending = (): never => {
 };
 
 /**
- * A new attempt can land after an earlier one that a lagging RPC did not show. It then
- * fails on chain because the earlier attempt already made the change. Reads state from
+ * A new attempt can follow an earlier one that a lagging RPC did not show. It then
+ * fails, in simulation or on chain, because the earlier attempt already made the change. Reads state from
  * the failure's slot on and returns true when `done` finds the expected effect there.
  *
  * When that read fails, the confirmed failure stands. It is not reported as pending,
@@ -277,7 +278,14 @@ export async function landedEarlier<T>(
   read: (minContextSlot: bigint) => Promise<T>,
   done: (state: T) => boolean,
 ) {
-  if (!(error instanceof RevertedTransaction) || !error.slot) return false;
+  // A landed failure, or a simulation that read the state before signing.
+  if (
+    !(
+      error instanceof RevertedTransaction || error instanceof SimulationFailed
+    ) ||
+    !error.slot
+  )
+    return false;
   let state: T;
   try {
     state = await read(error.slot);
@@ -295,6 +303,11 @@ export function payments(
 ) {
   const client = rpc(c);
   const program = { programAddress: c.program };
+  /** The newest slot that a transaction's instructions were built from. */
+  let readSlot: bigint | undefined;
+  const track = (slot: bigint) => {
+    if (readSlot === undefined || slot > readSlot) readSlot = slot;
+  };
   /** Fails before signing when the wallet cannot pay the fee and the new accounts' rent. */
   async function requireLamports(owner: Address, sizes: number[]) {
     // A system account must end a transaction empty or rent-exempt, so the payer also
@@ -333,6 +346,7 @@ export function payments(
   }
 
   async function execute(intent: Intent) {
+    readSlot = undefined;
     const { amount } = parseIntent(intent);
     await verifyDeployment(c);
     const actor = accountFor(s).address;
@@ -381,14 +395,18 @@ export function payments(
           progress,
           intent.operation,
           async () => {
-            const [fromProfile, toProfile] = await Promise.all([
-              fetchProfile(client, await profileAddress(c, actor), {
-                commitment,
-              }),
-              fetchMaybeProfile(client, await profileAddress(c, recipient), {
-                commitment,
-              }),
+            const {
+              slot: profileSlot,
+              accounts: [fromAccount, toAccount],
+            } = await snapshot(c, [
+              await profileAddress(c, actor),
+              await profileAddress(c, recipient),
             ]);
+            track(profileSlot);
+            const fromProfile = decodeProfile(fromAccount!);
+            const toProfile = decodeProfile(toAccount!);
+            if (!fromProfile.exists)
+              throw new Error("This wallet is not registered.");
             if (!toProfile.exists)
               throw new Error("Choose a registered PayMVC account.");
             verifyOwner(c, fromProfile);
@@ -424,7 +442,9 @@ export function payments(
                 ),
               ];
             }
-            if ((await credits(c, actor)) < amount)
+            const held = await credits(c, actor);
+            track(held.slot);
+            if (held.balance < amount)
               throw new Error(
                 "Not enough demo credits. No payment was completed.",
               );
@@ -449,6 +469,7 @@ export function payments(
               ),
             ];
           },
+          () => readSlot,
         );
       } catch (error) {
         const earlier = await landedEarlier(error, read, (landed) => {
@@ -502,7 +523,9 @@ export function payments(
                 await requireLamports(actor, []);
                 return [await getDeclineInstructionAsync(input, program)];
               }
-              if ((await credits(c, actor)) < entry.data.amount)
+              const held = await credits(c, actor);
+              track(held.slot);
+              if (held.balance < entry.data.amount)
                 throw new Error(
                   "Not enough demo credits. No payment was completed.",
                 );
@@ -516,6 +539,7 @@ export function payments(
                 await getApproveInstructionAsync(input, program),
               ];
             },
+            () => readSlot,
           );
         } catch (error) {
           // As for a payment: an earlier attempt may have resolved the request already.
@@ -534,6 +558,7 @@ export function payments(
   }
 
   async function setup() {
+    readSlot = undefined;
     progress("Checking deployment and testnet funding");
     await verifyDeployment(c);
     const visitor = accountFor(s).address;
@@ -559,8 +584,10 @@ export function payments(
         "register",
         async () => {
           const {
+            slot: directorySlot,
             accounts: [account],
           } = await snapshot(c, [await pda(c, "directory")]);
+          track(directorySlot);
           const directory = decodeDirectory(account!);
           if (!directory.exists)
             throw new Error("The PayMVC directory was not found.");
@@ -578,6 +605,7 @@ export function payments(
             ),
           ];
         },
+        () => readSlot,
       );
     const registered = await fetchMaybeProfile(
       client,
@@ -610,9 +638,10 @@ export async function readContacts(c: Deployment, s: Session, offset: bigint) {
     { length: Number(size) },
     (_, i) => offset + BigInt(i),
   );
-  // Six consecutive indexes span at most two pages. Each page was written before the
-  // count that names it, so a read at or after the count's slot always finds it.
+  // Six consecutive indexes span at most two pages. A registration writes its page in
+  // the same transaction as the count, so a read at or after the count's slot finds it.
   const pages = [...new Set(indexes.map((index) => index / DIRECTORY_PAGE))];
+  if (!pages.length) return { addresses: [], next: undefined };
   const { accounts } = await snapshot(
     c,
     await Promise.all(

@@ -56,9 +56,9 @@ describe("RPC failures", () => {
 
 describe("on-chain failures", () => {
   // Kit turns the RPC's transaction error into a `SolanaError`, as for a real failure.
-  const custom = (code: number) =>
+  const custom = (code: number, index = 1) =>
     getSolanaErrorFromTransactionError({
-      InstructionError: [1, { Custom: code }],
+      InstructionError: [index, { Custom: code }],
     });
   it("names the program's own errors", () => {
     expect(instructionFailure(custom(6004))).toBe(
@@ -70,12 +70,20 @@ describe("on-chain failures", () => {
       "Another transaction changed the same data first",
     );
   });
-  it("names the errors of the programs that PayMVC calls", () => {
-    expect(instructionFailure(custom(1))).toContain("Not enough demo credits");
-    expect(instructionFailure(custom(0))).toContain("already recorded");
+  it("names the errors of the programs that the PayMVC instruction calls", () => {
+    expect(instructionFailure(custom(1), 1)).toBe(
+      "Not enough demo credits or SOL for this step. Nothing changed.",
+    );
+    expect(instructionFailure(custom(0), 1)).toContain("already recorded");
+  });
+  it("leaves small codes from other instructions to the general message", () => {
+    // Instruction 0 is the receiver's token account creation.
+    expect(instructionFailure(custom(0, 0), 1)).toBeUndefined();
+    expect(instructionFailure(custom(1, 0), 1)).toBeUndefined();
+    expect(instructionFailure(custom(1))).toBeUndefined();
   });
   it("leaves unknown failures to the general message", () => {
-    expect(instructionFailure(custom(4242))).toBeUndefined();
+    expect(instructionFailure(custom(4242), 1)).toBeUndefined();
     expect(instructionFailure(new Error("other"))).toBeUndefined();
   });
 });

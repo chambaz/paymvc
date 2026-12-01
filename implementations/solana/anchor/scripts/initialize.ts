@@ -102,7 +102,10 @@ if (!existing.value) {
       const final = await client
         .getSignatureStatuses([saved.hash], { searchTransactionHistory: true })
         .send();
-      if (final.value[0] || final.context.slot < finalized) continue;
+      if (final.value[0] || final.context.slot < finalized) {
+        await new Promise((resolve) => setTimeout(resolve, 1_000));
+        continue;
+      }
       rmSync(path);
       throw new Error("Initialization expired. Rerun to sign a new one.");
     }

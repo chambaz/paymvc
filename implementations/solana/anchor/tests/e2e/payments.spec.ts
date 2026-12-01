@@ -2,7 +2,13 @@ import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { readFile } from "node:fs/promises";
 import { address, lamports } from "@solana/kit";
-import { deploymentKey, parseDeployment, rpc } from "../../src/chain/config";
+import {
+  deploymentKey,
+  parseDeployment,
+  pda,
+  rpc,
+} from "../../src/chain/config";
+import { fetchDirectory } from "../../src/chain/generated";
 import { newSession, operationId } from "../../src/chain/session";
 import { payments, entryAddress, readAccount } from "../../src/chain/payments";
 import { canonicalScenario } from "../conformance/scenario";
@@ -259,6 +265,11 @@ test("light and dark address-only UI is accessible and fits the viewport", async
 // queues them instead of rejecting them.
 test("concurrent registrations and payments to one account all land", async () => {
   test.setTimeout(180_000);
+  // Earlier tests share this validator's directory. Start the race where four
+  // registrations fit in one page, so none crosses a page boundary.
+  const directoryCount = async () =>
+    (await fetchDirectory(rpc(c), await pda(c, "directory"))).data.count;
+  while ((await directoryCount()) % 32n > 28n) await contact();
   const sessions = await Promise.all(
     Array.from({ length: 4 }, () => newSession(c)),
   );

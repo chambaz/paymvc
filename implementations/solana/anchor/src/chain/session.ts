@@ -42,6 +42,8 @@ const sessionSchema = z.object({
       hash: z.string(),
       lastValidBlockHeight: z.string().regex(/^\d+$/),
       confirmed: z.boolean(),
+      /** The index of the PayMVC instruction, to read its error code. */
+      programIndex: z.number().int().nonnegative().optional(),
     }),
   ),
 });
