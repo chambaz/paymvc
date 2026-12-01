@@ -148,7 +148,7 @@ LOCAL=1 npm run test:live            # needs `npm run local` running
 LOCAL=1 npm run test:live:browser    # starts its own local network
 ```
 
-Rust contract tests run without Docker. Build the credits WASM before running tests: app tests deploy it through the real constructor. Unit tests are in `tests/unit/`.
+Rust contract tests run without Docker. `npm test` builds both WASM files first, because the app tests deploy the credits WASM through the real constructor. `rust-toolchain.toml` pins Rust 1.96.0, so local and CI builds produce the same WASM and the same code hashes. Unit tests are in `tests/unit/`.
 
 Browser tests start their own local network through the launcher (see [Local network](#local-network)) and stop it at the end, so they need Docker and free ports 8000 and 5182. Run browser suites sequentially. Traces and video are disabled to keep local signing data out of artifacts. `npm run test:conformance` compares the shared files, the test snapshots, and the committed evidence with the repository, so it runs only inside the repository.
 
