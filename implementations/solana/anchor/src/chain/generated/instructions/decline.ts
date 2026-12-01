@@ -29,6 +29,7 @@ import {
   type Instruction,
   type InstructionWithAccounts,
   type InstructionWithData,
+  type ReadonlyAccount,
   type ReadonlySignerAccount,
   type ReadonlyUint8Array,
   type WritableAccount,
@@ -57,6 +58,8 @@ export type DeclineInstruction<
   TProgram extends string = typeof PAYMVC_PROGRAM_ADDRESS,
   TAccountPayer extends string | AccountMeta<string> = string,
   TAccountEntry extends string | AccountMeta<string> = string,
+  TAccountEventAuthority extends string | AccountMeta<string> = string,
+  TAccountProgram extends string | AccountMeta<string> = string,
   TRemainingAccounts extends readonly AccountMeta<string>[] = [],
 > = Instruction<TProgram> &
   InstructionWithData<ReadonlyUint8Array> &
@@ -69,6 +72,12 @@ export type DeclineInstruction<
       TAccountEntry extends string
         ? WritableAccount<TAccountEntry>
         : TAccountEntry,
+      TAccountEventAuthority extends string
+        ? ReadonlyAccount<TAccountEventAuthority>
+        : TAccountEventAuthority,
+      TAccountProgram extends string
+        ? ReadonlyAccount<TAccountProgram>
+        : TAccountProgram,
       ...TRemainingAccounts,
     ]
   >;
@@ -116,9 +125,14 @@ export function getDeclineInstructionDataCodec(): FixedSizeCodec<
 export type DeclineAsyncInput<
   TAccountPayer extends InstructionSignerInput = InstructionSignerInput,
   TAccountEntry extends InstructionAccountInput = InstructionAccountInput,
+  TAccountEventAuthority extends InstructionAccountInput =
+    InstructionAccountInput,
+  TAccountProgram extends InstructionAccountInput = InstructionAccountInput,
 > = {
   payer: TAccountPayer;
   entry?: TAccountEntry;
+  eventAuthority: TAccountEventAuthority;
+  program: TAccountProgram;
   from: DeclineInstructionDataArgs["from"];
   operation: DeclineInstructionDataArgs["operation"];
 };
@@ -126,9 +140,16 @@ export type DeclineAsyncInput<
 export async function getDeclineInstructionAsync<
   TAccountPayer extends InstructionSignerInput,
   TAccountEntry extends InstructionAccountInput,
+  TAccountEventAuthority extends InstructionAccountInput,
+  TAccountProgram extends InstructionAccountInput,
   TProgramAddress extends Address = typeof PAYMVC_PROGRAM_ADDRESS,
 >(
-  input: DeclineAsyncInput<TAccountPayer, TAccountEntry>,
+  input: DeclineAsyncInput<
+    TAccountPayer,
+    TAccountEntry,
+    TAccountEventAuthority,
+    TAccountProgram
+  >,
   config?: {
     programAddress?: TProgramAddress | { readonly address: TProgramAddress };
   },
@@ -142,6 +163,14 @@ export async function getDeclineInstructionAsync<
     ResolvedInstructionAccountMeta<
       TAccountEntry,
       InstructionAccountInputAddress<TAccountEntry>
+    >,
+    ResolvedInstructionAccountMeta<
+      TAccountEventAuthority,
+      InstructionAccountInputAddress<TAccountEventAuthority>
+    >,
+    ResolvedInstructionAccountMeta<
+      TAccountProgram,
+      InstructionAccountInputAddress<TAccountProgram>
     >
   >
 > {
@@ -159,6 +188,16 @@ export async function getDeclineInstructionAsync<
   const originalAccounts = {
     payer: { value: input.payer ?? null, isSigner: true, isWritable: false },
     entry: { value: input.entry ?? null, isSigner: false, isWritable: true },
+    eventAuthority: {
+      value: input.eventAuthority ?? null,
+      isSigner: false,
+      isWritable: false,
+    },
+    program: {
+      value: input.program ?? null,
+      isSigner: false,
+      isWritable: false,
+    },
   };
   const accounts = originalAccounts as Record<
     keyof typeof originalAccounts,
@@ -186,6 +225,8 @@ export async function getDeclineInstructionAsync<
     accounts: [
       getAccountMeta("payer", accounts.payer),
       getAccountMeta("entry", accounts.entry),
+      getAccountMeta("eventAuthority", accounts.eventAuthority),
+      getAccountMeta("program", accounts.program),
     ],
     data: getDeclineInstructionDataEncoder().encode(
       args as DeclineInstructionDataArgs,
@@ -200,6 +241,14 @@ export async function getDeclineInstructionAsync<
     ResolvedInstructionAccountMeta<
       TAccountEntry,
       InstructionAccountInputAddress<TAccountEntry>
+    >,
+    ResolvedInstructionAccountMeta<
+      TAccountEventAuthority,
+      InstructionAccountInputAddress<TAccountEventAuthority>
+    >,
+    ResolvedInstructionAccountMeta<
+      TAccountProgram,
+      InstructionAccountInputAddress<TAccountProgram>
     >
   >);
 }
@@ -207,9 +256,14 @@ export async function getDeclineInstructionAsync<
 export type DeclineInput<
   TAccountPayer extends InstructionSignerInput = InstructionSignerInput,
   TAccountEntry extends InstructionAccountInput = InstructionAccountInput,
+  TAccountEventAuthority extends InstructionAccountInput =
+    InstructionAccountInput,
+  TAccountProgram extends InstructionAccountInput = InstructionAccountInput,
 > = {
   payer: TAccountPayer;
   entry: TAccountEntry;
+  eventAuthority: TAccountEventAuthority;
+  program: TAccountProgram;
   from: DeclineInstructionDataArgs["from"];
   operation: DeclineInstructionDataArgs["operation"];
 };
@@ -217,9 +271,16 @@ export type DeclineInput<
 export function getDeclineInstruction<
   TAccountPayer extends InstructionSignerInput,
   TAccountEntry extends InstructionAccountInput,
+  TAccountEventAuthority extends InstructionAccountInput,
+  TAccountProgram extends InstructionAccountInput,
   TProgramAddress extends Address = typeof PAYMVC_PROGRAM_ADDRESS,
 >(
-  input: DeclineInput<TAccountPayer, TAccountEntry>,
+  input: DeclineInput<
+    TAccountPayer,
+    TAccountEntry,
+    TAccountEventAuthority,
+    TAccountProgram
+  >,
   config?: {
     programAddress?: TProgramAddress | { readonly address: TProgramAddress };
   },
@@ -232,6 +293,14 @@ export function getDeclineInstruction<
   ResolvedInstructionAccountMeta<
     TAccountEntry,
     InstructionAccountInputAddress<TAccountEntry>
+  >,
+  ResolvedInstructionAccountMeta<
+    TAccountEventAuthority,
+    InstructionAccountInputAddress<TAccountEventAuthority>
+  >,
+  ResolvedInstructionAccountMeta<
+    TAccountProgram,
+    InstructionAccountInputAddress<TAccountProgram>
   >
 > {
   // Program address.
@@ -248,6 +317,16 @@ export function getDeclineInstruction<
   const originalAccounts = {
     payer: { value: input.payer ?? null, isSigner: true, isWritable: false },
     entry: { value: input.entry ?? null, isSigner: false, isWritable: true },
+    eventAuthority: {
+      value: input.eventAuthority ?? null,
+      isSigner: false,
+      isWritable: false,
+    },
+    program: {
+      value: input.program ?? null,
+      isSigner: false,
+      isWritable: false,
+    },
   };
   const accounts = originalAccounts as Record<
     keyof typeof originalAccounts,
@@ -261,6 +340,8 @@ export function getDeclineInstruction<
     accounts: [
       getAccountMeta("payer", accounts.payer),
       getAccountMeta("entry", accounts.entry),
+      getAccountMeta("eventAuthority", accounts.eventAuthority),
+      getAccountMeta("program", accounts.program),
     ],
     data: getDeclineInstructionDataEncoder().encode(
       args as DeclineInstructionDataArgs,
@@ -275,6 +356,14 @@ export function getDeclineInstruction<
     ResolvedInstructionAccountMeta<
       TAccountEntry,
       InstructionAccountInputAddress<TAccountEntry>
+    >,
+    ResolvedInstructionAccountMeta<
+      TAccountEventAuthority,
+      InstructionAccountInputAddress<TAccountEventAuthority>
+    >,
+    ResolvedInstructionAccountMeta<
+      TAccountProgram,
+      InstructionAccountInputAddress<TAccountProgram>
     >
   >);
 }
@@ -287,6 +376,8 @@ export type ParsedDeclineInstruction<
   accounts: {
     payer: TAccountMetas[0];
     entry: TAccountMetas[1];
+    eventAuthority: TAccountMetas[2];
+    program: TAccountMetas[3];
   };
   data: DeclineInstructionData;
 };
@@ -299,12 +390,12 @@ export function parseDeclineInstruction<
     InstructionWithAccounts<TAccountMetas> &
     InstructionWithData<ReadonlyUint8Array>,
 ): ParsedDeclineInstruction<TProgram, TAccountMetas> {
-  if (instruction.accounts.length < 2) {
+  if (instruction.accounts.length < 4) {
     throw new SolanaError(
       SOLANA_ERROR__PROGRAM_CLIENTS__INSUFFICIENT_ACCOUNT_METAS,
       {
         actualAccountMetas: instruction.accounts.length,
-        expectedAccountMetas: 2,
+        expectedAccountMetas: 4,
       },
     );
   }
@@ -316,7 +407,12 @@ export function parseDeclineInstruction<
   };
   return {
     programAddress: instruction.programAddress,
-    accounts: { payer: getNextAccount(), entry: getNextAccount() },
+    accounts: {
+      payer: getNextAccount(),
+      entry: getNextAccount(),
+      eventAuthority: getNextAccount(),
+      program: getNextAccount(),
+    },
     data: getDeclineInstructionDataDecoder().decode(instruction.data),
   };
 }

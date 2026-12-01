@@ -1,5 +1,5 @@
 {
-  "address": "2LqK3mU8MZ1Hc3nBHqwhpFvH44bqbJJ9YQyEJLH6mywa",
+  "address": "FxLTNK3x1GRgMByntrM5PRaWznWMttTrAibB4cGq6Hqy",
   "metadata": {
     "name": "paymvc",
     "version": "0.1.0",
@@ -10,8 +10,7 @@
     {
       "name": "approve",
       "docs": [
-        "The intended payer pays a Pending request. If the transfer fails, the request stays Pending.",
-        "`from` and `operation` only locate the entry; the account constraints use them."
+        "The intended payer pays a Pending request. If the transfer fails, the request stays Pending."
       ],
       "discriminator": [
         69,
@@ -253,6 +252,12 @@
         {
           "name": "token_program",
           "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "event_authority"
+        },
+        {
+          "name": "program"
         }
       ],
       "args": [
@@ -316,6 +321,12 @@
               }
             ]
           }
+        },
+        {
+          "name": "event_authority"
+        },
+        {
+          "name": "program"
         }
       ],
       "args": [
@@ -429,7 +440,7 @@
     {
       "name": "register",
       "docs": [
-        "The caller registers itself: one profile, one directory member, and 100 credits."
+        "The caller registers itself: one profile, one directory entry, and 100 credits."
       ],
       "discriminator": [
         211,
@@ -497,28 +508,11 @@
           }
         },
         {
-          "name": "member",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  109,
-                  101,
-                  109,
-                  98,
-                  101,
-                  114
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "directory.count",
-                "account": "Directory"
-              }
-            ]
-          }
+          "name": "members",
+          "docs": [
+            "The page for the next directory index. Like activity, a page is created with its first entry."
+          ],
+          "writable": true
         },
         {
           "name": "mint",
@@ -659,6 +653,12 @@
         {
           "name": "system_program",
           "address": "11111111111111111111111111111111"
+        },
+        {
+          "name": "event_authority"
+        },
+        {
+          "name": "program"
         }
       ],
       "args": []
@@ -769,6 +769,12 @@
         {
           "name": "system_program",
           "address": "11111111111111111111111111111111"
+        },
+        {
+          "name": "event_authority"
+        },
+        {
+          "name": "program"
         }
       ],
       "args": [
@@ -867,7 +873,8 @@
           "name": "entry",
           "docs": [
             "`init` fails if `(from, operation)` was used. The participant check runs here,",
-            "before the activity accounts are created, so a self-payment fails with InvalidParticipants."
+            "before the activity accounts are created, so a self-payment fails with",
+            "InvalidParticipants. Anchor would also reject the duplicate mutable profile."
           ],
           "writable": true,
           "pda": {
@@ -1104,6 +1111,12 @@
         {
           "name": "system_program",
           "address": "11111111111111111111111111111111"
+        },
+        {
+          "name": "event_authority"
+        },
+        {
+          "name": "program"
         }
       ],
       "args": [
@@ -1168,16 +1181,16 @@
       ]
     },
     {
-      "name": "Member",
+      "name": "Members",
       "discriminator": [
-        54,
-        19,
-        162,
-        21,
-        29,
-        166,
-        17,
-        198
+        18,
+        249,
+        51,
+        126,
+        240,
+        242,
+        124,
+        117
       ]
     },
     {
@@ -1191,6 +1204,47 @@
         63,
         127,
         188
+      ]
+    }
+  ],
+  "events": [
+    {
+      "name": "Created",
+      "discriminator": [
+        65,
+        254,
+        68,
+        245,
+        102,
+        148,
+        244,
+        76
+      ]
+    },
+    {
+      "name": "Registered",
+      "discriminator": [
+        11,
+        222,
+        10,
+        72,
+        160,
+        110,
+        165,
+        227
+      ]
+    },
+    {
+      "name": "Resolved",
+      "discriminator": [
+        148,
+        46,
+        187,
+        66,
+        35,
+        1,
+        255,
+        147
       ]
     }
   ],
@@ -1227,7 +1281,12 @@
       "docs": [
         "Up to `ACTIVITY_PAGE` activity records of one account, at `[b\"activity\", owner, page]`.",
         "Record `i` is entry address `entries[i % ACTIVITY_PAGE]` in page `i / ACTIVITY_PAGE`.",
-        "Pages let concurrent payments to one account land, except across a page boundary."
+        "",
+        "A transaction names every account before it is signed, and an account has a fixed",
+        "size. A page keeps the next record's address the same for 32 records, so a count",
+        "that the client read before signing goes stale only when another write crosses a",
+        "page boundary. Pages do not let writes run in parallel: every write to an account's",
+        "activity also writes its profile, so they take turns on that profile's write lock."
       ],
       "type": {
         "kind": "struct",
@@ -1239,6 +1298,46 @@
                 "pubkey",
                 32
               ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "Created",
+      "docs": [
+        "A transfer or request was created. `to` is the recipient or the intended payer."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "from",
+            "type": "pubkey"
+          },
+          {
+            "name": "to",
+            "type": "pubkey"
+          },
+          {
+            "name": "operation",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "amount",
+            "type": "u64"
+          },
+          {
+            "name": "kind",
+            "type": {
+              "defined": {
+                "name": "Kind"
+              }
             }
           }
         ]
@@ -1330,16 +1429,22 @@
       }
     },
     {
-      "name": "Member",
+      "name": "Members",
       "docs": [
-        "One per registration, at `[b\"member\", index]`. Never moves."
+        "Up to `DIRECTORY_PAGE` registered owners, at `[b\"members\", page]`. Owner `i` is",
+        "`owners[i % DIRECTORY_PAGE]` in page `i / DIRECTORY_PAGE`, and never moves."
       ],
       "type": {
         "kind": "struct",
         "fields": [
           {
-            "name": "owner",
-            "type": "pubkey"
+            "name": "owners",
+            "type": {
+              "array": [
+                "pubkey",
+                32
+              ]
+            }
           }
         ]
       }
@@ -1366,6 +1471,57 @@
           {
             "name": "bump",
             "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Registered",
+      "docs": [
+        "An account registered and received its allocation."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "account",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Resolved",
+      "docs": [
+        "A request was paid or declined. `to` is the payer who resolved it."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "from",
+            "type": "pubkey"
+          },
+          {
+            "name": "to",
+            "type": "pubkey"
+          },
+          {
+            "name": "operation",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "state",
+            "type": {
+              "defined": {
+                "name": "State"
+              }
+            }
           }
         ]
       }

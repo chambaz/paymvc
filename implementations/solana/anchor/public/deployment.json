@@ -1,7 +1,8 @@
 {
   "network": "devnet",
   "rpcUrl": "https://api.devnet.solana.com",
-  "program": "2LqK3mU8MZ1Hc3nBHqwhpFvH44bqbJJ9YQyEJLH6mywa",
+  "program": "FxLTNK3x1GRgMByntrM5PRaWznWMttTrAibB4cGq6Hqy",
   "genesisHash": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
-  "faucetUrl": "https://faucet.solana.com"
+  "faucetUrl": "https://faucet.solana.com",
+  "programHash": "d539ad1684dbc0880b4d4189bcb3bc1926581186e8e6f334b7e832a8cba79008"
 }

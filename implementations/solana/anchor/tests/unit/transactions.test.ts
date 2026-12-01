@@ -1,9 +1,11 @@
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { newSession, type Session } from "../../src/chain/session";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AccountRole } from "@solana/kit";
+import { newSession, signerFor, type Session } from "../../src/chain/session";
 import { parseDeployment } from "../../src/chain/config";
 import {
   ExpiredTransaction,
   RevertedTransaction,
+  SimulationFailed,
   transact,
   UnknownOutcome,
   BroadcastUnavailable,
@@ -14,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   height: vi.fn(),
   slot: vi.fn(),
   broadcast: vi.fn(),
+  simulate: vi.fn(),
 }));
 vi.mock("../../src/chain/config", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/chain/config")>()),
@@ -29,6 +32,17 @@ vi.mock("../../src/chain/config", async (importOriginal) => ({
     }),
     sendTransaction: (...args: unknown[]) => ({
       send: () => mocks.broadcast(...args),
+    }),
+    getLatestBlockhash: () => ({
+      send: async () => ({
+        value: {
+          blockhash: "11111111111111111111111111111111",
+          lastValidBlockHeight: 300n,
+        },
+      }),
+    }),
+    simulateTransaction: (...args: unknown[]) => ({
+      send: () => mocks.simulate(...args),
     }),
   }),
 }));
@@ -278,4 +292,62 @@ it("polls every 2 s and resends the saved bytes at most every 5 s", async () => 
   expect(mocks.status).toHaveBeenCalledTimes(7);
   expect(mocks.broadcast).toHaveBeenCalledTimes(2);
   expect(session.journal.send!.confirmed).toBe(true);
+});
+
+describe("a new transaction", () => {
+  /** One PayMVC instruction, at index 0. Like every PayMVC instruction, it carries the signer. */
+  const build = async () => {
+    const signer = await signerFor(session);
+    return [
+      {
+        programAddress: config.program,
+        data: new Uint8Array([1]),
+        accounts: [
+          {
+            address: signer.address,
+            role: AccountRole.WRITABLE_SIGNER,
+            signer,
+          },
+        ],
+      },
+    ];
+  };
+  const prepare = () =>
+    transact(
+      config,
+      session,
+      () => {},
+      () => {},
+      "new",
+      build,
+      () => 42n,
+    );
+  it("signs nothing when simulation shows that it would fail", async () => {
+    mocks.simulate.mockResolvedValue({
+      context: { slot: 50n },
+      value: { err: { InstructionError: [0, { Custom: 6004 }] } },
+    });
+    const error = await prepare().catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(SimulationFailed);
+    expect((error as SimulationFailed).slot).toBe(50n);
+    expect((error as Error).message).toContain("already been resolved");
+    expect(session.journal.new).toBeUndefined();
+    expect(mocks.broadcast).not.toHaveBeenCalled();
+    // The simulation waits for the newest state that the instructions read.
+    expect(mocks.simulate.mock.calls[0]![1]).toMatchObject({
+      minContextSlot: 42n,
+    });
+  });
+  it("saves the PayMVC instruction's index with the signed bytes", async () => {
+    mocks.simulate.mockResolvedValue({
+      context: { slot: 50n },
+      value: { err: null, unitsConsumed: 1_000n },
+    });
+    mocks.status.mockResolvedValue({ value: [confirmed] });
+    await finish(prepare());
+    expect(session.journal.new).toMatchObject({
+      programIndex: 0,
+      confirmed: true,
+    });
+  });
 });

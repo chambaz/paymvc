@@ -1,5 +1,7 @@
+import { updateOrAppendSetComputeUnitLimitInstruction } from "@solana-program/compute-budget";
 import {
   appendTransactionMessageInstructions,
+  compileTransaction,
   createTransactionMessage,
   getBase64EncodedWireTransaction,
   getSignatureFromTransaction,
@@ -11,9 +13,11 @@ import {
   type Base64EncodedWireTransaction,
   type Instruction,
   isSolanaError,
+  getSolanaErrorFromTransactionError,
   SOLANA_ERROR__RPC__TRANSPORT_HTTP_ERROR,
 } from "@solana/kit";
 import { rpc, type Deployment } from "./config";
+import { instructionFailure } from "./errors";
 import { signerFor, type Session } from "./session";
 
 export class UnknownOutcome extends Error {
@@ -25,10 +29,30 @@ export class UnknownOutcome extends Error {
 }
 /** The transaction landed and failed, so nothing changed. `slot` is where it landed. */
 export class RevertedTransaction extends Error {
-  constructor(public slot?: bigint) {
-    super("The transaction failed on-chain, so nothing changed.");
+  constructor(
+    public slot?: bigint,
+    message = "The transaction failed on-chain, so nothing changed.",
+  ) {
+    super(message);
   }
 }
+/**
+ * Simulation showed that the transaction would fail, so nothing was signed. `slot` is
+ * the state the simulation read, so the caller can check whether an earlier attempt
+ * already made the change.
+ */
+export class SimulationFailed extends Error {
+  constructor(
+    public slot: bigint,
+    message = "This step would fail on chain, so nothing was signed. Refresh and try again.",
+  ) {
+    super(message);
+  }
+}
+/** Compute-unit headroom over the simulated use, for small differences at execution. */
+const COMPUTE_HEADROOM = 1.1;
+/** The most compute units a transaction can request: the limit while simulating. */
+const MAX_COMPUTE_UNITS = 1_400_000;
 export class ExpiredTransaction extends Error {
   constructor() {
     super(
@@ -66,6 +90,11 @@ export async function transact(
   progress: Progress,
   label: string,
   instructions: () => Promise<Instruction[]>,
+  /**
+   * The newest slot that `instructions` read. The simulation waits for a node at or
+   * after it, so a lagging node cannot fail a transaction built from newer state.
+   */
+  readSlot?: () => bigint | undefined,
 ) {
   const client = rpc(c);
   let record = s.journal[label];
@@ -76,11 +105,46 @@ export async function transact(
     const { value: lifetime } = await client
       .getLatestBlockhash({ commitment: "confirmed" })
       .send();
-    const message = pipe(
+    const draft = pipe(
       createTransactionMessage({ version: 0 }),
       (m) => setTransactionMessageFeePayer(signer.address, m),
       (m) => setTransactionMessageLifetimeUsingBlockhash(lifetime, m),
       (m) => appendTransactionMessageInstructions(ixs, m),
+    );
+    // Simulation measures the compute units, and the message requests that many
+    // plus headroom instead of the default 200,000 per instruction. A smaller
+    // request is easier to schedule. A simulation that fails stops here, before
+    // anything is signed or paid for.
+    const programIndex = ixs.findIndex((ix) => ix.programAddress === c.program);
+    const { context, value: simulation } = await client
+      .simulateTransaction(
+        getBase64EncodedWireTransaction(
+          compileTransaction(
+            updateOrAppendSetComputeUnitLimitInstruction(
+              MAX_COMPUTE_UNITS,
+              draft,
+            ),
+          ),
+        ),
+        {
+          encoding: "base64",
+          sigVerify: false,
+          commitment: "confirmed",
+          minContextSlot: readSlot?.(),
+        },
+      )
+      .send();
+    if (simulation.err)
+      throw new SimulationFailed(
+        context.slot,
+        instructionFailure(
+          getSolanaErrorFromTransactionError(simulation.err),
+          programIndex,
+        ),
+      );
+    const message = updateOrAppendSetComputeUnitLimitInstruction(
+      Math.ceil(Number(simulation.unitsConsumed) * COMPUTE_HEADROOM),
+      draft,
     );
     const tx = await signTransactionMessageWithSigners(message);
     record = {
@@ -88,6 +152,7 @@ export async function transact(
       hash: getSignatureFromTransaction(tx),
       lastValidBlockHeight: String(lifetime.lastValidBlockHeight),
       confirmed: false,
+      programIndex: programIndex >= 0 ? programIndex : undefined,
     };
     s.journal[label] = record;
   }
@@ -109,7 +174,13 @@ export async function transact(
     if (status.err) {
       delete s.journal[label];
       persist();
-      throw new RevertedTransaction(status.slot);
+      throw new RevertedTransaction(
+        status.slot,
+        instructionFailure(
+          getSolanaErrorFromTransactionError(status.err),
+          record.programIndex,
+        ),
+      );
     }
     record.confirmed = true;
     persist();
@@ -120,7 +191,9 @@ export async function transact(
   const poll = c.network === "localnet" ? 100 : 2_000;
   const started = Date.now();
   let sentAt = -Infinity;
-  while (Date.now() - started < 90_000) {
+  // A blockhash lives about 150 blocks (60 to 90 s with skipped slots), and
+  // finalization trails by about 13 s, so the wait usually outlasts a proof of expiry.
+  while (Date.now() - started < 120_000) {
     // `undefined` means the read failed; `null` means no transaction was found.
     const landed = settle(await lookup().catch(() => undefined));
     if (landed !== undefined) return landed;

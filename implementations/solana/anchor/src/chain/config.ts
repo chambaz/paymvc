@@ -21,6 +21,15 @@ const schema = z.object({
   program: z.string().refine(isAddress),
   genesisHash: z.string().min(32),
   faucetUrl: z.url(),
+  /**
+   * The `solana-verify` hash of the deployed program's executable. The deploy
+   * script checks it against the local build; anyone can check it with
+   * `solana-verify get-program-hash`. Local deployments have none.
+   */
+  programHash: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/)
+    .optional(),
 });
 export type Deployment = ReturnType<typeof parseDeployment>;
 export function parseDeployment(input: unknown) {
