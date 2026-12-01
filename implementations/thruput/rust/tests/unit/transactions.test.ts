@@ -1,10 +1,14 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import {
   addressFromBase58,
+  createSubmissionEvidence,
+  fromHex0x,
   gasAmount,
   hashFromBase58,
   ThruputError,
+  type WaitForTransactionReceiptOptions,
 } from "@thruputchain/client";
+import { deserializeSignedTransaction } from "@thruputchain/client/transaction";
 import { networkHash } from "@thruputchain/protocol";
 import type { Client } from "../../src/chain/config";
 import { PayMVC } from "../../src/chain/generated/paymvc";
@@ -16,6 +20,8 @@ import {
   ResultPending,
   RevertedTransaction,
   ExpiredTransaction,
+  BroadcastUnavailable,
+  StorageFundingLow,
 } from "../../src/chain/transactions";
 import { config } from "./fixture";
 
@@ -59,6 +65,34 @@ const receipt = (result: "return" | "abort") => ({
     result === "return" ? { result } : { result, abortData: new Uint8Array() },
 });
 const saved = () => session.journal.registration;
+/** The node admits the bytes it receives and returns their hash. */
+const admit = async ({
+  signedTransaction,
+}: {
+  signedTransaction: Uint8Array;
+}) => ({
+  admission: "accepted",
+  transactionHash: createSubmissionEvidence(
+    signedTransaction,
+    hashFromBase58(config.networkHash),
+  ).transactionHash,
+});
+/** The saved transaction's last block of validity. */
+const expiry = () =>
+  deserializeSignedTransaction(fromHex0x(saved()!.raw)).tx.uniquifier
+    .block_expiry_height;
+let now = 0;
+/** The wait reports `statuses`, `step` ms apart, then times out. */
+const observe = (statuses: unknown[], step = 2_500) =>
+  client.waitForTransactionReceipt.mockImplementation(
+    async (_hash: Uint8Array, options: WaitForTransactionReceiptOptions) => {
+      for (const status of statuses) {
+        now += step;
+        options.onStatus?.(status as never);
+      }
+      throw new Error("timeout");
+    },
+  );
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -69,11 +103,15 @@ beforeEach(() => {
   client.getTransactionReceipt.mockResolvedValue(null);
   client.getTransactionStatus.mockResolvedValue({ status: "unknown" });
   client.waitForTransactionReceipt.mockRejectedValue(new Error("timeout"));
+  client.sendTransaction.mockImplementation(admit);
+  now = 0;
+  vi.spyOn(performance, "now").mockImplementation(() => now);
 });
 
 it("saves signed bytes before broadcast and resumes without replacing the transaction", async () => {
-  client.sendTransaction.mockImplementation(async () => {
+  client.sendTransaction.mockImplementation(async (request) => {
     expect(JSON.parse(durable).journal.registration).toBeDefined();
+    return admit(request);
   });
   await expect(run()).rejects.toBeInstanceOf(UnknownOutcome);
   const before = saved()!.raw;
@@ -155,16 +193,13 @@ it("reports a failed lookup as an unknown outcome", async () => {
   expect(saved()).toBeDefined();
 });
 
-it("never replaces a known commitment with a missing receipt", async () => {
+it("keeps a known commitment while the transaction can still land", async () => {
   await expect(run()).rejects.toBeInstanceOf(UnknownOutcome);
   client.getTransactionStatus.mockResolvedValue({
     status: "committed",
     blockHeight: 110n,
   });
-  client.getChainTip.mockResolvedValue({ blockHeight: 400n });
-  absent.mockResolvedValue(true);
   await expect(run()).rejects.toBeInstanceOf(UnknownOutcome);
-  // A state read alone never releases a known commitment.
   expect(saved()!.blockHeight).toBe("110");
   expect(client.waitForTransactionReceipt).toHaveBeenLastCalledWith(
     expect.anything(),
@@ -173,6 +208,30 @@ it("never replaces a known commitment with a missing receipt", async () => {
     }),
   );
   expect(client.sendTransaction).toHaveBeenCalledOnce();
+});
+
+it("settles an expired commitment from state when its receipt is missing", async () => {
+  await expect(run()).rejects.toBeInstanceOf(UnknownOutcome);
+  client.getTransactionStatus.mockResolvedValue({
+    status: "committed",
+    blockHeight: 110n,
+  });
+  const tip = expiry() + 1n;
+  client.getChainTip.mockResolvedValue({ blockHeight: tip });
+  absent.mockResolvedValue(true);
+  // No effect after expiry: the commitment cannot have succeeded.
+  await expect(run()).rejects.toBeInstanceOf(ExpiredTransaction);
+  expect(absent).toHaveBeenCalledWith(tip);
+  expect(saved()).toBeUndefined();
+});
+
+it("waits for expiry before it reads state as proof", async () => {
+  await expect(run()).rejects.toBeInstanceOf(UnknownOutcome);
+  client.getChainTip.mockResolvedValue({ blockHeight: expiry() });
+  absent.mockResolvedValue(true);
+  await expect(run()).rejects.toBeInstanceOf(UnknownOutcome);
+  expect(absent).not.toHaveBeenCalled();
+  expect(saved()).toBeDefined();
 });
 
 it("keeps the commitment that the client proved before a timeout", async () => {
@@ -200,4 +259,75 @@ it("resubmits only the saved bytes when the scheduler asks for a retry", async (
   const [first, second] = client.sendTransaction.mock.calls;
   expect(second).toEqual(first);
   expect(Object.keys(session.journal)).toEqual(["registration"]);
+});
+
+it("resends the same bytes when a block excludes the transaction during the wait", async () => {
+  observe([
+    { status: "retry", error: { source: "executor", code: 0 } },
+    { status: "pending" },
+  ]);
+  await expect(run()).rejects.toBeInstanceOf(UnknownOutcome);
+  expect(client.sendTransaction).toHaveBeenCalledTimes(2);
+  const [first, second] = client.sendTransaction.mock.calls;
+  expect(second).toEqual(first);
+});
+
+it("resends at most once per interval", async () => {
+  const retry = { status: "retry", error: { source: "executor", code: 0 } };
+  observe([retry, retry, retry, retry], 1_000);
+  await expect(run()).rejects.toBeInstanceOf(UnknownOutcome);
+  // 4 seconds pass, so the 2-second interval allows two resends.
+  expect(client.sendTransaction).toHaveBeenCalledTimes(3);
+});
+
+it("never resends a transaction that the scheduler dropped for good", async () => {
+  observe([{ status: "dropped", error: { source: "auth", code: 1 } }]);
+  await expect(run()).rejects.toBeInstanceOf(UnknownOutcome);
+  client.getTransactionStatus.mockResolvedValue({
+    status: "dropped",
+    error: { source: "auth", code: 1 },
+  });
+  await expect(run()).rejects.toBeInstanceOf(UnknownOutcome);
+  expect(client.sendTransaction).toHaveBeenCalledOnce();
+});
+
+it("resends a transaction dropped for native tokens, which funding can fix", async () => {
+  await expect(run()).rejects.toBeInstanceOf(UnknownOutcome);
+  client.getTransactionStatus.mockResolvedValue({
+    status: "dropped",
+    error: { source: "scheduler", code: 4 },
+  });
+  await expect(run()).rejects.toBeInstanceOf(UnknownOutcome);
+  expect(client.sendTransaction).toHaveBeenCalledTimes(2);
+});
+
+it("says when contract storage funding keeps the transaction out", async () => {
+  observe([
+    {
+      status: "retry",
+      error: { source: "executor", code: 0 },
+      recentFailure: {
+        attemptBlockHeight: 101n,
+        cause: {
+          kind: "dbConflict",
+          conflict: {
+            address: config.address,
+            code: "insufficientFunds",
+            key: new Uint8Array(),
+          },
+        },
+      },
+    },
+  ]);
+  await expect(run()).rejects.toBeInstanceOf(StorageFundingLow);
+  expect(saved()).toBeDefined();
+});
+
+it("treats a node that admits other bytes as an unavailable broadcast", async () => {
+  client.sendTransaction.mockResolvedValue({
+    admission: "accepted",
+    transactionHash: new Uint8Array(32),
+  });
+  await expect(run()).rejects.toBeInstanceOf(BroadcastUnavailable);
+  expect(saved()).toBeDefined();
 });

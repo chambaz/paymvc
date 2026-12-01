@@ -1,4 +1,6 @@
 import {
+  assertTransactionAdmission,
+  bytesEqual,
   createDefaultWalletBatchInvocation,
   createSubmissionEvidence,
   createWalletClient,
@@ -6,11 +8,13 @@ import {
   gasAmount,
   hashFromBase58,
   isThruputError,
+  isUnsupportedRpcValue,
   toBase58,
   toHex0x,
   walletGasLimit,
   type Invocation,
   type TransactionReceipt,
+  type TransactionStatus,
 } from "@thruputchain/client";
 import {
   deserializeSignedTransaction,
@@ -23,16 +27,28 @@ import { signerFor, type Session } from "./session";
 const WALLET_GAS = gasAmount(2_000_000n);
 /** A signed transaction can be included for this many blocks after preparation. */
 const EXPIRY_BLOCKS = 200n;
+/** The least time between two sends of the same signed bytes. */
+const RESEND_INTERVAL_MS = 2_000;
+/** `SchedulerErrorCode`: the sender's free native tokens do not cover the gas limit. */
+const INSUFFICIENT_NATIVE_TOKENS = 4;
 
 export class UnknownOutcome extends Error {
-  constructor() {
-    super(
-      "Outcome unknown. Recheck the original operation before trying another payment.",
-    );
+  constructor(
+    message = "Outcome unknown. Recheck the original operation before trying another payment.",
+  ) {
+    super(message);
   }
 }
 export class ResultPending extends UnknownOutcome {}
 export class BroadcastUnavailable extends UnknownOutcome {}
+/** The network excluded the transaction because a contract cannot fund new storage. */
+export class StorageFundingLow extends UnknownOutcome {
+  constructor() {
+    super(
+      "The app's contract storage funding is too low, so the network has not included this transaction. Nothing new was signed. The maintainer must fund the contract; then recheck.",
+    );
+  }
+}
 export class RevertedTransaction extends Error {
   constructor() {
     super(
@@ -51,13 +67,58 @@ export class ExpiredTransaction extends Error {
 export type Progress = (message: string) => void;
 
 /**
+ * Whether the same signed bytes may be sent again. The node never retries a
+ * transaction by itself. `retry` permits another attempt, and `unknown` means
+ * the node may never have received the bytes. A `dropped` transaction must
+ * change, except when the sender lacked native tokens: after funding, the
+ * same bytes can land.
+ */
+export function resendable(status: TransactionStatus) {
+  if (isUnsupportedRpcValue(status)) return false;
+  switch (status.status) {
+    case "retry":
+    case "unknown":
+      return true;
+    case "dropped":
+      return (
+        status.error.source === "scheduler" &&
+        status.error.code === INSUFFICIENT_NATIVE_TOKENS
+      );
+    default:
+      return false;
+  }
+}
+
+/** Whether an excluded attempt failed because a contract could not fund its storage. */
+function storageFundingFailed(status: TransactionStatus) {
+  if (isUnsupportedRpcValue(status)) return false;
+  const failure =
+    status.status === "recentFailure"
+      ? status
+      : "recentFailure" in status
+        ? status.recentFailure
+        : undefined;
+  const cause = failure?.cause;
+  return (
+    cause !== undefined &&
+    !isUnsupportedRpcValue(cause) &&
+    cause.kind === "dbConflict" &&
+    cause.conflict.code === "insufficientFunds"
+  );
+}
+
+/**
  * Sign, save, broadcast, and confirm one transaction for `label`. The
  * wallet runs `calls` in order as one atomic batch.
  *
+ * Only these signed bytes are ever sent for `label`. While they are valid, they
+ * are sent again whenever the node reports that another attempt may land: a
+ * block can exclude a transaction, and the node never retries it by itself.
+ * The same bytes land at most once.
+ *
  * A saved transaction is always reconciled first. Its record is deleted only
- * after proof of failure: a failed receipt, or expiry plus `proveAbsent`
- * showing that the operation did not happen. Only then can a later call sign
- * a new transaction.
+ * after proof: a failed receipt, or expiry plus `proveAbsent` showing that the
+ * operation did not happen. Only then can a later call sign a new transaction.
  */
 export async function transact(
   c: Deployment,
@@ -73,6 +134,7 @@ export async function transact(
     throw new Error("This wallet belongs to another deployment.");
   let record = s.journal[label];
   if (record?.confirmed) return;
+  const network = hashFromBase58(c.networkHash);
 
   const finish = (receipt: TransactionReceipt) => {
     record!.blockHeight = receipt.blockHeight.toString();
@@ -91,6 +153,16 @@ export async function transact(
     persist();
   };
 
+  /** Send the saved bytes, and require the node to admit exactly them. */
+  const send = async () => {
+    const bytes = fromHex0x(record!.raw);
+    const evidence = createSubmissionEvidence(bytes, network);
+    const response = await client.sendTransaction({ signedTransaction: bytes });
+    assertTransactionAdmission(response, evidence);
+    if (!bytesEqual(response.transactionHash, evidence.transactionHash))
+      throw new Error("The node admitted a different transaction.");
+  };
+
   if (record) {
     progress("Checking the original transaction");
     try {
@@ -98,8 +170,7 @@ export async function transact(
       const receipt = await client.getTransactionReceipt({ transactionHash });
       if (receipt) return finish(receipt);
       const status = await client.getTransactionStatus({ transactionHash });
-      const state = "status" in status ? status.status : undefined;
-      if (state === "committed" && "blockHeight" in status) {
+      if (!isUnsupportedRpcValue(status) && status.status === "committed") {
         record.blockHeight = status.blockHeight.toString();
         persist();
       }
@@ -107,8 +178,9 @@ export async function transact(
       const expiry = signed.tx.uniquifier.block_expiry_height;
       const tip = await client.getChainTip();
       if (tip.blockHeight > expiry) {
-        // The transaction can no longer be included, so current state decides. The
-        // effect on chain confirms it, even when the node no longer has its receipt.
+        // The transaction can no longer be included, and any inclusion was at or
+        // before its expiry. So current state decides. The effect confirms it, even
+        // when the node no longer has its receipt.
         if (!(await proveAbsent(tip.blockHeight))) {
           record.confirmed = true;
           record.blockHeight ??= tip.blockHeight.toString();
@@ -117,23 +189,14 @@ export async function transact(
           persist();
           return;
         }
-        // A known commitment is settled only by its receipt.
-        if (!record.blockHeight) {
-          delete s.journal[label];
-          persist();
-          throw new ExpiredTransaction();
-        }
+        // No effect after expiry: the transaction never landed, or a known
+        // commitment executed and failed. Either way it cannot change this
+        // operation now, and the operation ID still blocks a duplicate.
+        delete s.journal[label];
+        persist();
+        throw new ExpiredTransaction();
       }
-      // Until expiry, send the same bytes again unless the scheduler holds them or they
-      // committed. They can land at most once. Never sign new ones here.
-      if (
-        tip.blockHeight <= expiry &&
-        state !== "pending" &&
-        state !== "committed"
-      )
-        await client.sendTransaction({
-          signedTransaction: fromHex0x(record.raw),
-        });
+      if (resendable(status)) await send();
     } catch (error) {
       if (
         error instanceof ExpiredTransaction ||
@@ -157,39 +220,52 @@ export async function transact(
     const bytes = serializeSignedTransaction(
       await wallet.signTransaction(unsigned),
     );
-    const evidence = createSubmissionEvidence(
-      bytes,
-      hashFromBase58(c.networkHash),
-    );
     record = {
       raw: toHex0x(bytes),
-      hash: toBase58(evidence.transactionHash),
+      hash: toBase58(createSubmissionEvidence(bytes, network).transactionHash),
       confirmed: false,
     };
     s.journal[label] = record;
-    persist(); // If the save fails, nothing is broadcast.
+    // If the save fails, nothing is broadcast. The SDK's wallet helpers offer
+    // the same guarantee through their `onSigned` callback.
+    persist();
     try {
-      await client.sendTransaction({ signedTransaction: bytes });
+      await send();
     } catch {
       throw new BroadcastUnavailable();
     }
   }
 
   progress("Waiting for confirmation");
+  let lastSend = performance.now();
+  let fundingFailed = false;
   let receipt: TransactionReceipt;
   try {
     receipt = await client.waitForTransactionReceipt(
       hashFromBase58(record.hash),
       {
         timeoutMs: 30_000,
-        expectedNetworkHash: hashFromBase58(c.networkHash),
+        expectedNetworkHash: network,
         knownCommitment: record.blockHeight
           ? {
-              networkHash: hashFromBase58(c.networkHash),
+              networkHash: network,
               transactionHash: hashFromBase58(record.hash),
               blockHeight: BigInt(record.blockHeight),
             }
           : undefined,
+        // The wait only observes. Send the same bytes again when the node
+        // reports that another attempt may land, at most once per interval.
+        onStatus(status) {
+          fundingFailed ||= storageFundingFailed(status);
+          if (
+            !resendable(status) ||
+            performance.now() - lastSend < RESEND_INTERVAL_MS
+          )
+            return;
+          lastSend = performance.now();
+          // A failed resend proves nothing; observation continues.
+          send().catch(() => {});
+        },
       },
     );
   } catch (error) {
@@ -200,7 +276,9 @@ export async function transact(
       record.blockHeight = commitment.blockHeight.toString();
       persist();
     }
-    throw new UnknownOutcome();
+    throw fundingFailed && !commitment
+      ? new StorageFundingLow()
+      : new UnknownOutcome();
   }
   finish(receipt);
 }

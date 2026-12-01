@@ -372,6 +372,11 @@ export function payments(
               throw new Error(
                 "This request has already been resolved. Refresh its status.",
               );
+            // The approval allows PayMVC exactly the requested amount.
+            if (request.amount !== amount)
+              throw new Error(
+                "This request does not match the chain. Refresh and try again.",
+              );
           }
           if (intent.action === "send" || intent.action === "approve") {
             const { value: balance } = await token.getBalanceOf.view({
