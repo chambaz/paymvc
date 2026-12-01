@@ -326,6 +326,46 @@ test("a check that fails before signing keeps the form editable", async ({
   await other.close();
 });
 
+// Simulation fixes each transaction's footprint. A registration writes the
+// directory slot that the counter names, so of two registrations simulated
+// from the same count, the later one writes outside its footprint and fails.
+test("concurrent registrations: the later one fails clearly, and a retry lands", async () => {
+  test.skip(live, "Runs on the local network only.");
+  test.setTimeout(120_000);
+  const c = await config();
+  const wallets = [newSession(c), newSession(c)];
+  for (const s of wallets) {
+    const response = await fetch(
+      `${c.faucetUrl}?addr=${accountFor(s).address}`,
+    );
+    expect(response.ok).toBe(true);
+  }
+  const setup = (s: Session) =>
+    payments(
+      c,
+      s,
+      () => {},
+      () => {},
+    ).setup();
+  const results = await Promise.allSettled(wallets.map(setup));
+  const failures = results.flatMap((result) =>
+    result.status === "rejected" ? [(result.reason as Error).message] : [],
+  );
+  // Both simulate from the same count, so exactly one lands, whatever ledger
+  // each closes in.
+  expect(failures).toHaveLength(1);
+  expect(failures[0]).toContain(
+    "Another transaction changed the same data first",
+  );
+  // The explicit retry simulates again from the new count.
+  await Promise.all(
+    wallets.map((s, i) =>
+      results[i]!.status === "rejected" ? setup(s) : null,
+    ),
+  );
+  for (const s of wallets) expect(s.ready).toBe(true);
+});
+
 test("unreadable browser storage stops before a wallet is created", async ({
   page,
 }) => {
