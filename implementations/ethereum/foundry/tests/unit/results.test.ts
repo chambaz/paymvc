@@ -21,6 +21,8 @@ import {
 } from "../../src/chain/session";
 
 const mocks = vi.hoisted(() => ({ read: vi.fn(), transact: vi.fn() }));
+/** The receipt that a confirmed transaction returns. Reads after it use its block. */
+const receipt = { blockNumber: 9n };
 vi.mock("../../src/chain/config", async (original) => ({
   ...(await original<typeof import("../../src/chain/config")>()),
   publicClient: () => ({
@@ -103,6 +105,7 @@ beforeEach(() => {
       return ["0x0f", "PayMVC Demo Credits", "1", 31337n, config.token];
     throw new Error(`Unexpected read: ${functionName}`);
   });
+  mocks.transact.mockResolvedValue(receipt);
 });
 it("reconciles the saved transaction and verifies the existing entry", async () => {
   session.journal[intent.operation] = {
@@ -133,9 +136,13 @@ it("signs one send with a permit for exactly this payment", async () => {
   entry = undefined;
   mocks.transact.mockImplementation(async () => {
     entry = created;
+    return receipt;
   });
   await run();
   expect(mocks.transact).toHaveBeenCalledTimes(1);
+  expect(mocks.read).toHaveBeenLastCalledWith(
+    expect.objectContaining({ functionName: "entry", blockNumber: 9n }),
+  );
   const { functionName, args } = signed();
   expect(functionName).toBe("send");
   const [to, amount, operation, deadline, v, r, s] = args as [
@@ -191,6 +198,7 @@ it("never signs a new permit for a saved transaction", async () => {
   entry = undefined;
   mocks.transact.mockImplementation(async () => {
     entry = created;
+    return receipt;
   });
   await run();
   expect(mocks.transact.mock.calls[0]![6]).toBe("0x");
@@ -215,6 +223,7 @@ it("approves a request by its creator and operation ID", async () => {
   };
   mocks.transact.mockImplementation(async () => {
     entry!.state = State.Paid;
+    return receipt;
   });
   await run({
     ...intent,
@@ -243,6 +252,7 @@ it("declines without a permit or a balance check", async () => {
   };
   mocks.transact.mockImplementation(async () => {
     entry!.state = State.Declined;
+    return receipt;
   });
   await run({
     ...intent,
