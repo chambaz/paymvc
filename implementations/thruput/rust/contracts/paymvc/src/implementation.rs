@@ -89,11 +89,13 @@ pub struct Created<'a> {
     pub kind: Kind,
 }
 
-/// A request was paid or declined.
+/// A request was paid or declined. `to` is the payer who resolved it.
 #[derive(Event, Clone, Debug, PartialEq, Eq)]
 pub struct Resolved<'a> {
     #[topic]
     pub from: &'a ContractAddress,
+    #[topic]
+    pub to: &'a ContractAddress,
     pub operation: &'a SHA256Hash,
     pub state: State,
 }
@@ -283,6 +285,9 @@ impl PayMVC {
             from: *from,
             operation: *operation,
         };
+        // A push locks the vector's length for the block. So each account's
+        // history takes one new entry per block; the client resends the same
+        // signed transaction when a block excludes it.
         self.history.at_mut(from).push_with(|item| item.set(&key));
         self.history.at_mut(to).push_with(|item| item.set(&key));
         log_event(&Created {
@@ -312,6 +317,7 @@ impl PayMVC {
             .set_exclusive(&entry);
         log_event(&Resolved {
             from,
+            to: &entry.to,
             operation,
             state,
         });

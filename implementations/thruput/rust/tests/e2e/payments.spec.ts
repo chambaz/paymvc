@@ -1,12 +1,21 @@
 import { test, expect, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { readFileSync } from "node:fs";
+import { hashFromBase58 } from "@thruputchain/client";
 import { parseDeployment, deploymentKey } from "../../src/chain/config";
-import { payments, readDashboard } from "../../src/chain/payments";
+import {
+  ALLOWANCE_GAS,
+  CALL_GAS,
+  payments,
+  readDashboard,
+  verifyDeployment,
+} from "../../src/chain/payments";
+import { WALLET_GAS } from "../../src/chain/transactions";
 import {
   loadSession,
   accountFor,
   newSession,
+  operationId,
   type Session,
 } from "../../src/chain/session";
 import {
@@ -304,15 +313,20 @@ async function startWallet(page: Page) {
   await expect(page.getByTestId("balance")).toHaveText("100");
   return address;
 }
-/** Register another user outside the browser. Returns its address. */
-async function registeredContact() {
+/** A funded wallet outside the browser, saved like a browser session. */
+async function fundedWallet() {
   const s = newSession(c);
   const address = accountFor(s).address;
-  await fundAddress(address);
   const persist = () => save(`.local/contact-${address}.json`, s);
   persist();
-  await payments(c, s, persist, () => {}).setup();
-  return address;
+  await fundAddress(address);
+  return { s, address, app: payments(c, s, persist, () => {}) };
+}
+/** Register another user outside the browser. Returns its address. */
+async function registeredContact() {
+  const wallet = await fundedWallet();
+  await wallet.app.setup();
+  return wallet.address;
 }
 
 test.describe("local failure paths", () => {
@@ -324,7 +338,14 @@ test.describe("local failure paths", () => {
     const recipient = await registeredContact();
     await startWallet(page);
     for (const scheme of ["light", "dark"] as const) {
+      // Reload so the page renders in the new scheme before the audit, rather
+      // than auditing while the theme listener switches it.
       await page.emulateMedia({ colorScheme: scheme });
+      await page.reload();
+      await expect(page.getByTestId("balance")).toHaveText("100");
+      await expect(page.locator("html")).toHaveClass(
+        scheme === "dark" ? /\bdark\b/ : /^(?!.*\bdark\b)/,
+      );
       const results = await new AxeBuilder({ page }).analyze();
       expect(results.violations).toEqual([]);
     }
@@ -425,6 +446,101 @@ test.describe("local failure paths", () => {
     expect(sent.length).toBeGreaterThanOrEqual(2);
     expect(new Set(sent.map((bytes) => JSON.stringify(bytes))).size).toBe(1);
     await page.unrouteAll({ behavior: "wait" });
+  });
+
+  // A block takes one directory push, and one history push per account. The
+  // node excludes the rest, and the client sends their same bytes again.
+  test("concurrent registrations and payments to one account all land", async () => {
+    test.setTimeout(180_000);
+    const wallets = [];
+    for (let i = 0; i < 4; i++) wallets.push(await fundedWallet());
+    // Count every send, to show that excluded transactions were sent again.
+    const client = await verifyDeployment(c);
+    const original = client.sendTransaction.bind(client);
+    let sends = 0;
+    client.sendTransaction = (...args) => {
+      sends++;
+      return original(...args);
+    };
+    await Promise.all(wallets.map((wallet) => wallet.app.setup()));
+    const [recipient, ...payers] = wallets;
+    const labels = await Promise.all(
+      payers.map(async (payer) => {
+        const operation = operationId();
+        await payer.app.execute({
+          action: "send",
+          recipient: recipient!.address,
+          amount: "1",
+          id: "",
+          operation,
+        });
+        return payer.s.journal[`${operation}:send`]!;
+      }),
+    );
+    // Each payment wrote the recipient's history, so each landed in its own block.
+    const heights = labels.map((record) => record.blockHeight);
+    expect(new Set(heights).size).toBe(payers.length);
+    const dashboard = await readDashboard(c, recipient!.s);
+    expect(dashboard.balance).toBe(103n);
+    expect(dashboard.count).toBe(3n);
+    client.sendTransaction = original;
+    // Seven transactions, and at least one was excluded and sent again.
+    expect(sends).toBeGreaterThan(wallets.length + payers.length);
+  });
+
+  // The gas budgets keep headroom over measured use. This guards the largest
+  // paths: a registration into a non-empty directory, a payer's first send
+  // (first allowance, both accounts' first history entries), and a payer's
+  // first approval (its first allowance).
+  test("worst-case transactions stay well inside their gas budgets", async () => {
+    const client = await verifyDeployment(c);
+    const [payer, requester] = [await fundedWallet(), await fundedWallet()];
+    await payer.app.setup();
+    await requester.app.setup();
+    const send = operationId();
+    await payer.app.execute({
+      action: "send",
+      recipient: requester.address,
+      amount: "1",
+      id: "",
+      operation: send,
+    });
+    const request = operationId();
+    await payer.app.execute({
+      action: "request",
+      recipient: requester.address,
+      amount: "1",
+      id: "",
+      operation: request,
+    });
+    await requester.app.execute({
+      action: "approve",
+      recipient: payer.address,
+      amount: "1",
+      id: `${payer.address}:${request}`,
+      operation: request,
+    });
+    const gasUsed = async (s: Session, label: string) =>
+      (await client.getTransactionReceipt({
+        transactionHash: hashFromBase58(s.journal[label]!.hash),
+      }))!.gasUsed;
+    const checks = [
+      [payer.s, "registration", [CALL_GAS]],
+      [payer.s, `${send}:send`, [ALLOWANCE_GAS, CALL_GAS]],
+      [payer.s, `${request}:request`, [CALL_GAS]],
+      [requester.s, `${request}:approve`, [ALLOWANCE_GAS, CALL_GAS]],
+    ] as const;
+    for (const [s, label, calls] of checks) {
+      const used = await gasUsed(s, label);
+      const budgets = calls.map(BigInt);
+      const root = budgets.reduce((sum, gas) => sum + gas, BigInt(WALLET_GAS));
+      // The whole transaction fits in its smallest call budget, so every call
+      // within it fits its own, and it uses at most half of the root budget.
+      expect(used, label).toBeLessThan(
+        budgets.reduce((a, b) => (a < b ? a : b)),
+      );
+      expect(used * 2n, label).toBeLessThan(root);
+    }
   });
 
   test("storage failure stops before a wallet is funded", async ({ page }) => {
