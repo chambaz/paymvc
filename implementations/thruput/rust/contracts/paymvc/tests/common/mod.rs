@@ -68,6 +68,41 @@ impl App<'_> {
     }
 }
 
+fn deployer() -> ContractAddress {
+    ContractAddress::named("deployer")
+}
+
+/// Deploy the token uninitialized, in its own transaction, as `thruput deploy` does.
+fn deploy_token(env: &TestEnvironmentHandle, token_hash: &SHA256Hash) -> ContractAddress {
+    let mut token = deployer();
+    env.transact(|tx| {
+        tx.call(&deployer()).run(AssertUnwindSafe(|| {
+            token = deploy_contract(&sha256_static!("credits"), token_hash);
+        }))
+    })
+    .assert_success();
+    env.advance_block();
+    token
+}
+
+/// Deploy PayMVC and run its initializer in one transaction, as
+/// `thruput deploy --init initialize` does.
+fn deploy_app(
+    env: &TestEnvironmentHandle,
+    app_hash: &SHA256Hash,
+    token: &ContractAddress,
+) -> (TransactResult, ContractAddress) {
+    let mut address = deployer();
+    let result = env.transact(|tx| {
+        tx.call(&deployer()).run(AssertUnwindSafe(|| {
+            address = deploy_contract(&sha256_static!("paymvc"), app_hash);
+            PayMVCClient::new(&address).initialize(&(*token).into());
+        }))
+    });
+    env.advance_block();
+    (result, address)
+}
+
 /// Deploy both contracts the way the CLI deployment does: the token first,
 /// then PayMVC with an initializer that binds the token.
 pub fn deploy<'a>(
@@ -75,22 +110,13 @@ pub fn deploy<'a>(
     app_hash: &SHA256Hash,
     token_hash: &SHA256Hash,
 ) -> App<'a> {
-    let deployer = ContractAddress::named("deployer");
-    let mut addresses = (deployer, deployer);
-    env.transact(|tx| {
-        tx.call(&deployer).run(AssertUnwindSafe(|| {
-            let token = deploy_contract(&sha256_static!("credits"), token_hash);
-            let address = deploy_contract(&sha256_static!("paymvc"), app_hash);
-            PayMVCClient::new(&address).initialize(&token.into());
-            addresses = (address, token);
-        }))
-    })
-    .assert_success();
-    env.advance_block();
+    let token = deploy_token(env, token_hash);
+    let (result, address) = deploy_app(env, app_hash, &token);
+    result.assert_success();
     App {
         env,
-        address: addresses.0,
-        token: addresses.1,
+        address,
+        token,
     }
 }
 
@@ -99,6 +125,12 @@ fn alice() -> ContractAddress {
 }
 fn bob() -> ContractAddress {
     ContractAddress::named("bob")
+}
+fn carol() -> ContractAddress {
+    ContractAddress::named("carol")
+}
+fn dave() -> ContractAddress {
+    ContractAddress::named("dave")
 }
 fn outsider() -> ContractAddress {
     ContractAddress::named("outsider")
@@ -171,6 +203,84 @@ pub fn registration_is_atomic_and_once(
     });
 }
 
+/// The token is uninitialized between the two deploy transactions. If someone
+/// initializes it first, PayMVC's deploy transaction fails, and no app is bound.
+pub fn deployment_fails_when_the_token_is_taken(
+    env: &TestEnvironmentHandle,
+    app: &SHA256Hash,
+    token: &SHA256Hash,
+) {
+    let credits = deploy_token(env, token);
+    env.transact(|tx| {
+        tx.call(&outsider()).run(AssertUnwindSafe(|| {
+            ERC20MetadataClient::new(&credits).initialize(&outsider(), None, None, Some(0));
+        }))
+    })
+    .assert_success();
+    env.advance_block();
+    let (result, address) = deploy_app(env, app, &credits);
+    assert_eq!(
+        result.assert_abort_as::<ERC20Error>(),
+        ERC20Error::AlreadyInitialized
+    );
+    env.transact(|tx| {
+        tx.call(&outsider()).run(AssertUnwindSafe(|| {
+            assert!(PayMVCClient::new(&address).try_profile_count().is_err());
+        }))
+    })
+    .assert_success();
+}
+
+/// A directory push locks the directory's length, so one registration lands per
+/// block. The excluded one lands when it is sent again in a later block.
+pub fn same_block_registrations_serialize(
+    env: &TestEnvironmentHandle,
+    app: &SHA256Hash,
+    token: &SHA256Hash,
+) {
+    let a = deploy(env, app, token);
+    a.run(&alice(), |a| a.app().register());
+    a.conflict(&bob(), |a| a.app().register());
+    a.next_block();
+    a.run(&bob(), |a| a.app().register());
+    a.next_block();
+    a.run(&bob(), |a| {
+        assert_eq!(a.app().profiles(0, PROFILE_PAGE), [alice(), bob()]);
+        assert_eq!(a.credits().total_supply(), 200);
+    });
+}
+
+/// Each payment pushes to both accounts' history vectors. So two payments to one
+/// account conflict in a block, and payments between other accounts do not. The
+/// token's `Balance` credits merge, so the token is never the conflict.
+pub fn same_block_payments_conflict_only_per_account(
+    env: &TestEnvironmentHandle,
+    app: &SHA256Hash,
+    token: &SHA256Hash,
+) {
+    let a = pair(env, app, token);
+    for account in [carol(), dave(), outsider()] {
+        a.register(&account);
+    }
+    a.run(&alice(), |a| a.send(&bob(), 1, &OP));
+    a.run(&carol(), |a| a.send(&dave(), 2, &OP));
+    a.conflict(&outsider(), |a| a.app().request(&bob(), 3, &OP));
+    a.next_block();
+    // The same request, sent again in the next block.
+    a.run(&outsider(), |a| a.app().request(&bob(), 3, &OP));
+    a.next_block();
+    // Direct token transfers to one account in one block both land.
+    a.run(&alice(), |a| a.credits().transfer(&dave(), 1));
+    a.run(&carol(), |a| a.credits().transfer(&dave(), 1));
+    a.next_block();
+    a.run(&bob(), |a| {
+        assert_eq!(a.credits().get_balance(), 101);
+        assert_eq!(a.credits().get_balance_of(&dave()), 104);
+        assert_eq!(a.app().activity_count(&bob()), 2);
+        assert_eq!(a.app().activity_count(&dave()), 1);
+    });
+}
+
 pub fn payments_and_request_lifecycle(
     env: &TestEnvironmentHandle,
     app: &SHA256Hash,
@@ -233,6 +343,24 @@ pub fn payments_need_the_payers_allowance(
     a.run(&bob(), |a| {
         assert_eq!(a.app().entry(&alice(), &OP).unwrap().state, State::Pending);
         assert_eq!(a.credits().get_balance(), 100);
+    });
+}
+
+/// `adjust_allowance` adds to the allowance, and `transfer_from` spends exactly the
+/// payment. So a payment batch leaves any allowance set outside PayMVC as it was.
+pub fn payment_batches_keep_an_existing_allowance(
+    env: &TestEnvironmentHandle,
+    app: &SHA256Hash,
+    token: &SHA256Hash,
+) {
+    let a = pair(env, app, token);
+    a.run(&alice(), |a| a.credits().adjust_allowance(&a.address, 10));
+    a.next_block();
+    a.run(&alice(), |a| a.send(&bob(), 3, &OP));
+    a.next_block();
+    a.run(&alice(), |a| {
+        assert_eq!(a.credits().allowance(&alice(), &a.address), 10);
+        assert_eq!(a.credits().get_balance(), 97);
     });
 }
 
@@ -598,7 +726,10 @@ pub fn events_describe_each_change(
     );
     call(bob(), &|a| a.app().decline(&alice(), &OP)).assert_emitted::<Resolved>(&a.address, |e| {
         let p = e.payload();
-        e.topic(1) == Some(&topic(alice())) && *p.operation == OP && p.state == State::Declined
+        e.topic(1) == Some(&topic(alice()))
+            && e.topic(2) == Some(&topic(bob()))
+            && *p.operation == OP
+            && p.state == State::Declined
     });
     call(alice(), &|a| {
         a.credits().adjust_allowance(&a.address, 3);
@@ -620,6 +751,9 @@ pub fn events_describe_each_change(
     })
     .assert_emitted::<Resolved>(&a.address, |e| {
         let p = e.payload();
-        e.topic(1) == Some(&topic(bob())) && *p.operation == paid && p.state == State::Paid
+        e.topic(1) == Some(&topic(bob()))
+            && e.topic(2) == Some(&topic(alice()))
+            && *p.operation == paid
+            && p.state == State::Paid
     });
 }

@@ -1,6 +1,6 @@
 # Thruput / Rust
 
-A standalone browser-to-contract payments demo on Thruput. It uses Thruput CLI 0.48.0 with the hog-devnode 0.1.37 runtime, the Rust SDK 0.64.0, the standard ERC-20 interfaces 0.1.79, and the `@thruputchain/client` 0.29.0 TypeScript client. Each session controls one disposable wallet.
+A standalone browser-to-contract payments demo on Thruput. It uses Thruput CLI 0.48.1 with the hog-devnode 0.1.37 runtime, the Rust SDK 0.64.0, the standard ERC-20 interfaces 0.1.79, and the `@thruputchain/client` 0.30.0 TypeScript client. Each session controls one disposable wallet.
 
 ## 1. Run
 
@@ -13,10 +13,10 @@ npm run dev
 
 Open <http://127.0.0.1:5189>. Click **Create demo wallet**, copy its address, and fund it through the linked faucet. The wallet needs **10 native tokens**. Click **Start demo** to register and receive 100 credits. The faucet sets its own allocation and limits. The explorer may require sign-in.
 
-`npm run local` starts a disposable local node with `thruput node`, deploys both contracts to it, and serves the app on <http://127.0.0.1:5190>. It needs the [Thruput CLI](#7-verification), its local runtime (`thruput toolchain install`), and free ports 9545 and 5190. The node funds the local deployer at genesis, and the deployment record is written to `public/local.json`. Each start makes a new chain with a random network hash, so a rerun never reuses an earlier deployment or session. Fund a wallet from the node's faucet, using the private CLI configuration that `npm run local` records:
+`npm run local` starts a disposable local node with `thruput node`, deploys both contracts to it, and serves the app on <http://127.0.0.1:5190>. It needs the [Thruput CLI](#7-verification), its local runtime (`thruput toolchain install`), and free ports 9590 and 5190. The node keeps its state in `.local/local-node/`, not in the CLI's default location, so it runs beside your own `thruput node`. The node funds the local deployer at genesis, and the deployment record is written to `public/local.json`. Each start makes a new chain with a random network hash, so a rerun never reuses an earlier deployment or session. Fund a wallet from the node's faucet, using the private CLI configuration that `npm run local` records:
 
 ```sh
-XDG_CONFIG_HOME=.local/local-cli thruput airdrop <address> --amount 10 --profile local --yes
+XDG_CONFIG_HOME=.local/local-cli thruput airdrop <address> --amount 10 --profile local --rpc-url http://127.0.0.1:9590 --yes
 ```
 
 Stop the command to stop the node.
@@ -28,7 +28,7 @@ Wallet creation saves a key locally and submits no transactions. Each browser co
 The Cargo workspace has two contracts:
 
 - `contracts/paymvc`: the app. `src/implementation.rs` holds the contract; `src/main.rs` is the RV32 entry point.
-- `contracts/credits`: the token, the SDK's example ERC-20 with metadata.
+- `contracts/credits`: the token, an ERC-20 with metadata, modeled on the maintained [ERC-20 example](https://github.com/thruputchain/thruput-examples/tree/main/contracts/erc20).
 
 `npm run contracts:build` writes `target/thruput/paymvc.rv32a` and `target/thruput/credits.rv32a`, and generates the TypeScript bindings in `src/chain/generated/` from the contract specs. Do not edit generated files.
 
@@ -78,13 +78,17 @@ An entry is stored in `entries: Map<from, Map<operation, Entry>>`, so its key is
 
 `register` sets membership, appends the directory, and mints 100 credits in one call, so setup confirms registration by reading `registered` alone: the call cannot succeed with only part of its effect.
 
-The contract emits `Registered`, `Created`, and `Resolved` events (`#[derive(Event)]`, declared with `emits(...)`, so they are in the contract spec and the generated bindings). The app reads state, not events; the events let explorers and indexers follow payments.
+The contract emits `Registered`, `Created`, and `Resolved` events (`#[derive(Event)]`, declared with `emits(...)`, so they are in the contract spec and the generated bindings). `Created` has the sender and the recipient (or payer) as topics, and `Resolved` the requester and the payer, so an indexer can filter by either participant. The app reads state, not events; the events let explorers and indexers follow payments.
 
-Registration, entry creation, and request resolution use exclusive storage writes. On Thruput, identical ordinary writes can merge, so they cannot protect one-time allocation, operation IDs, or approval. A vector push writes its length with an exclusive lock. So at most one registration, and one history change per account, can land in each block. This limit comes from this contract's storage choice, not from the chain.
+Registration, entry creation, and request resolution use exclusive storage writes. On Thruput, identical ordinary writes can merge, so they cannot protect one-time allocation, operation IDs, or approval.
+
+A vector push writes its length with an exclusive lock. So at most one registration, and one history change per account, can land in each block. Every payment writes both participants' histories, so two payments to one account in the same block conflict, while payments between other accounts do not. The node excludes the later transaction from the block and does not retry it. The client sends the same signed bytes again (see [Confirmation and recovery](#5-confirmation-and-recovery)), so the payment lands in a later block. The credits token is never the conflict: its balances are `Balance` values, whose credits merge.
+
+This limit comes from the ordered lists that PayMVC needs: a stable directory and an absolute activity cursor. Thruput has no storage type that appends to an indexed list without a shared length. `RCQ<T>` takes concurrent inserts, but its entries are consumed in order, not read at a stable index.
 
 ## 3. Token model
 
-`contracts/credits` is a standard ERC-20 with metadata. It is modeled on the SDK's `example-contracts/erc20`, because no ERC-20 implementation crate is published. It has no clawback, burn, or upgrade path. Amounts are exact `i128` whole credits. Balances always come from `get_balance_of`.
+`contracts/credits` is a standard ERC-20 with metadata. The ERC-20 interfaces are published crates, but no implementation is, so the token is modeled on the maintained [ERC-20 example](https://github.com/thruputchain/thruput-examples/tree/main/contracts/erc20). The tests run the published ERC-20 conformance suite (`thruput-erc20-native-test`) against it, natively and as RV32. It has no clawback, burn, or upgrade path. Amounts are exact `i128` whole credits. Balances always come from `get_balance_of`.
 
 - PayMVC's initializer sets the token to zero decimals, symbol `CREDITS`, and administrator PayMVC. Only the administrator can mint, and PayMVC mints only in `register`, 100 per address, once.
 - Direct ERC-20 transfers work, including to unregistered accounts, and add no PayMVC activity.
@@ -92,7 +96,7 @@ Registration, entry creation, and request resolution use exclusive storage write
 
 **Payment authorization.** Three native options were considered:
 
-1. **Atomic wallet batch (chosen).** A pubkey account's DefaultWallet runs up to 16 calls in one transaction, atomically ([Send transactions](https://www.thruput.network/docs/typescript/transactions/#execute-multiple-calls)). A payment is `adjust_allowance(PayMVC, amount)` followed by `send` or `approve`. `transfer_from` consumes exactly that allowance, so nothing stays approved, and a failed payment reverts both calls. That is one user transaction per payment. The swap example uses the same allowance-then-call pattern ([Build an AMM](https://www.thruput.network/docs/guides/build-an-amm/)).
+1. **Atomic wallet batch (chosen).** A pubkey account's DefaultWallet runs up to 16 calls in one transaction, atomically ([Send transactions](https://www.thruput.network/docs/typescript/transactions/#execute-multiple-calls)). A payment is `adjust_allowance(PayMVC, amount)` followed by `send` or `approve`. `adjust_allowance` adds the amount to the allowance, and `transfer_from` spends exactly that amount, so the batch leaves the allowance as it was. A failed payment reverts both calls. An approval allows the amount that the request holds on chain. That is one user transaction per payment. The swap example uses the same allowance-then-call pattern ([Build an AMM](https://www.thruput.network/docs/guides/build-an-amm/)).
 2. **Typed auth tokens (`Signed<T>`).** A contract mints them; `consume()` proves only the minter ([Authorization](https://www.thruput.network/docs/contracts/authorization/#auth-tokens-and-signedt)). The DefaultWallet's `execute(calls)` forwards plain calls and cannot mint tokens. Each user would need a custom wallet contract, such as the SDK's `permit_wallet`. Detached signatures that become `Signed<T>` have not landed yet.
 3. **Plain allowance, as on EVM.** This needs a separate approval transaction and leaves a standing allowance.
 
@@ -100,9 +104,19 @@ Registration, entry creation, and request resolution use exclusive storage write
 
 Fund the displayed address with Futurenet native tokens before registration. One native token is 10,000,000 base units.
 
-Each transaction reserves gas as scheduling capacity: one base unit per unit of gas. A PayMVC call gets 8,000,000 gas and an allowance change 2,000,000. The wallet adds 2,000,000 for its own work. So a payment reserves at most 1.2 native tokens while it is scheduled. Gas is not a token fee.
+Each transaction reserves gas as scheduling capacity: one base unit per unit of gas. A PayMVC call gets 1,000,000 gas and an allowance change 500,000. The wallet adds 250,000 for its own work. So a payment reserves at most 0.175 native tokens while it is scheduled. Gas is not a token fee. The budgets keep headroom over measured use: on hog-devnode 0.1.37, a whole registration used 204,000 gas, a first send 371,000, a request 207,000, an approval 214,000, and a decline 49,000.
 
-Contract storage uses each contract's own balance. The deployment funds each contract with 25 native tokens. If storage capacity runs out, the maintainer must fund the contract. The app never reports a failed or unknown operation as successful.
+Contract storage uses each contract's own balance. The deployment funds each contract with 25 native tokens. Measured deposits, in base units:
+
+| Operation | PayMVC storage                                     | Credits storage                              |
+| --------- | -------------------------------------------------- | -------------------------------------------- |
+| Register  | 24,330                                             | 12,000, the new balance                      |
+| Send      | 38,280, plus 12,010 for each account's first entry | 0, or 12,000 for the payer's first allowance |
+| Request   | 38,280, plus 12,010 for each account's first entry | 0                                            |
+| Approve   | 0                                                  | 0, or 12,000 for the payer's first allowance |
+| Decline   | 0                                                  | 0                                            |
+
+A spent allowance keeps its storage item at zero, so only a payer's first payment pays its deposit. So 25 native tokens fund about 6,500 entries between active users, or 10,000 registrations. Futurenet's `getChainConfig` reports the same storage costs as the local node. If a contract cannot fund a write, the node excludes the transaction with `insufficientFunds`. The app then says that storage funding is low, and the maintainer must fund the contract. The app never reports a failed or unknown operation as successful.
 
 ## 5. Confirmation and recovery
 
@@ -110,9 +124,10 @@ The general policy is in [transaction recovery](../../../docs/recovery.md).
 
 - Signed bytes and their hash are saved before broadcast. If the save fails, nothing is broadcast.
 - Confirmation needs a successful committed receipt and the expected entry: participants, amount, kind, and state. The session records the receipt's block, and later reads wait for that state height. A receipt is not a claim of irreversible finality.
-- Retry checks the original transaction. While it is unexpired, it resends the same bytes unless the scheduler holds them (`pending`) or they committed. This covers a node that never received them (`unknown`), a scheduler `retry`, and a `dropped` transaction that can succeed after the wallet is funded. The same bytes can land at most once.
+- The node never retries a transaction by itself. While the client waits, it sends the same bytes again when the scheduler permits another attempt, as the [transaction status guide](https://www.thruput.network/docs/typescript/transaction-status/#resubmission-and-replacement) describes: after `retry` (for example, a block excluded it after a lock conflict), and after `dropped` for insufficient native tokens, which funding can fix. Resends back off from one second, doubling each time, and stop at expiry, which the scheduler reports as another `dropped` cause. A recheck also sends the bytes once when the node reports `unknown`, because it may never have received them. Any other `dropped` cause means the transaction must change, so it is not resent. The same bytes can land at most once.
 - A timeout, an advisory failure, a failed lookup, or a missing receipt stays unknown. A known commitment is kept even when its receipt is unavailable.
-- Transactions expire 200 blocks after preparation. After expiry, a state read at or after the chain tip decides. If `entry(from, operation)` (or `registered`) shows the expected effect, the saved transaction is confirmed, even when the node no longer has its receipt. If it shows that the operation did not happen and no commitment is known, the saved transaction is deleted, and the user must retry explicitly. A failed receipt also allows a new attempt.
+- Transactions expire 200 blocks after preparation. After expiry, a state read at or after the chain tip decides, because any inclusion was at or before the expiry height. If `entry(from, operation)` (or `registered`) shows the expected effect, the saved transaction is confirmed, even when the node no longer has its receipt. If it shows that the operation did not happen, the saved transaction is deleted, and the user must retry explicitly. This holds even for a known commitment whose receipt is gone: it cannot have succeeded. A failed receipt also allows a new attempt.
+- Thruput finalizes blocks with the Stellar Consensus Protocol. Under its quorum assumptions, a committed block is final, and no competing block replaces it, so there is no confirmation count and no reorganization. Futurenet can reset, which removes the whole chain; see below.
 - The contract rejects a second entry with the same `(from, operation)` (`OperationUsed`), and `Paid` and `Declined` are final, so these absence checks are meaningful and a retry cannot pay twice.
 
 Setup makes one automatic recheck after five seconds for an unknown outcome or a delayed registration result. Payments make one recheck for a delayed result. A recheck never signs a new transaction. Further recovery needs user action.
@@ -155,7 +170,7 @@ For local development, use `npm run local`. It starts the node, then runs `npm r
 
 ## 7. Verification
 
-Install the CLI with `cargo install thruput --version 0.48.0 --locked`, then install its default local runtime, hog-devnode 0.1.37, with `thruput toolchain install`. The runtime needs GLIBC 2.38 or later, for example Ubuntu 24.04, and these shared libraries: jemalloc, snappy, brotli, lz4, zstd, bzip2, and libatomic. On Ubuntu: `sudo apt-get install libjemalloc2 libsnappy1v5 libbrotli1 liblz4-1 libzstd1 libbz2-1.0 libatomic1`. Check with `ldd "$(thruput toolchain which)"`. `rust-toolchain.toml` pins Rust nightly `2026-07-01`. Keep `.cargo/` and the host and guest features together.
+Install the CLI with `cargo install thruput --version 0.48.1 --locked`, then install its default local runtime, hog-devnode 0.1.37, with `thruput toolchain install`. The runtime needs GLIBC 2.38 or later, for example Ubuntu 24.04, and these shared libraries: jemalloc, snappy, brotli, lz4, zstd, bzip2, and libatomic. On Ubuntu: `sudo apt-get install libjemalloc2 libsnappy1v5 libbrotli1 liblz4-1 libzstd1 libbz2-1.0 libatomic1`. Check with `ldd "$(thruput toolchain which)"`. `rust-toolchain.toml` pins Rust nightly `2026-07-01`. Keep `.cargo/` and the host and guest features together.
 
 ```sh
 npm run check

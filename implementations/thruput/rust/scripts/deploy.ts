@@ -17,11 +17,17 @@ import { createHash } from "node:crypto";
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { parseDeployment } from "../src/chain/config";
 import { verifyDeployment } from "../src/chain/payments";
-import { CliError, cliConfig, ensureKey, thruput as run } from "./cli";
+import {
+  CliError,
+  cliConfig,
+  ensureKey,
+  LOCAL_RPC_URL,
+  thruput as run,
+} from "./cli";
 
 const local = process.argv.includes("--local");
 const network = local ? "local" : "futurenet";
-const rpcUrl = local ? "http://127.0.0.1:9545" : "https://rpc.thruput.network";
+const rpcUrl = local ? LOCAL_RPC_URL : "https://rpc.thruput.network";
 /** Native tokens that fund each contract's storage. */
 const CONTRACT_FUNDING = "25";
 /** Native-token base units the deployer needs: both contracts plus scheduling capacity. */

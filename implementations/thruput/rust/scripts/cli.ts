@@ -6,6 +6,12 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 
+/**
+ * The app's local node. It uses its own port and data directory, not the CLI's
+ * defaults, so it runs beside a developer's own `thruput node`.
+ */
+export const LOCAL_RPC_URL = "http://127.0.0.1:9590";
+
 export class CliError extends Error {
   constructor(
     message: string,
