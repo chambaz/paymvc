@@ -60,5 +60,119 @@
         "hash": "FW7bR5CzDAYcv21aKV3vY3wo3YwAwxNgjKSjCyhDrn1Z"
       }
     ]
-  }
+  },
+  "browser": [
+    {
+      "revision": "62e4adf87da127a272025cca2750ec2ccc1aa625",
+      "date": "2026-12-01T23:25:02.730Z",
+      "result": "passed",
+      "balances": {
+        "a": "85",
+        "b": "115"
+      },
+      "activity": {
+        "a": 4,
+        "b": 4
+      },
+      "transactions": [
+        {
+          "step": "register-a",
+          "hash": "9ztGdgxXycpuBuFGuUp9xuKQFHMa9cRV4kAcrBqcyHBk"
+        },
+        {
+          "step": "register-b",
+          "hash": "GwanAV53UgaZYFYvFAnhpLtrhWTBy61SMAdwSPAMkBU6"
+        },
+        {
+          "step": "send7",
+          "hash": "6B7imdFSxvfEwfPABX78pyk9UaNkYrXsXTJ3m8KeTida"
+        },
+        {
+          "step": "request20",
+          "hash": "5azYdmSJhTCTj54FjfwBtMchdjgU67p41z49pfXA2qjy"
+        },
+        {
+          "step": "approve20",
+          "hash": "GtdkrvHBpu2sNpXvm7wXnaWQvUz92E2TtWC8FqhDdVUn"
+        },
+        {
+          "step": "request5",
+          "hash": "A5VVkNBgVdFNLpu1ua46hjr9V1L5exEMxKAPMrUtRxfw"
+        },
+        {
+          "step": "decline5",
+          "hash": "EM4joGth72JQ2N4pM2djvH6CFaeG6PPqhDU5d6XdtayG"
+        },
+        {
+          "step": "request9",
+          "hash": "4TQwxoxx4Hp8mR8PnHkUawUU7an4x1ECN9bUR1gz6377"
+        },
+        {
+          "step": "approve9",
+          "hash": "7TULsg21tRZwnoUptQeBmtzPGLYP9UKJFU19PSbQM7s5"
+        },
+        {
+          "step": "external3",
+          "hash": "Bh3aWey4GyDZtwXVWEdLsWEKTRCbC2yfcDmdA46FCu2T"
+        }
+      ],
+      "viewport": "desktop"
+    },
+    {
+      "revision": "62e4adf87da127a272025cca2750ec2ccc1aa625",
+      "date": "2026-12-01T23:25:24.792Z",
+      "result": "passed",
+      "balances": {
+        "a": "85",
+        "b": "115"
+      },
+      "activity": {
+        "a": 4,
+        "b": 4
+      },
+      "transactions": [
+        {
+          "step": "register-a",
+          "hash": "97ykzH2vZUBc2KjjRpoLxkHgo5nDTtxMVGeNZiqeTLCZ"
+        },
+        {
+          "step": "register-b",
+          "hash": "AioKtp4PDGeUw5sxCjBHnV4F9TyyeJ6hszYz7V5xFRNr"
+        },
+        {
+          "step": "send7",
+          "hash": "6UM53M6LxjcAnKadXvBjFTs5ztSnTRR235oFYgV7ZDNR"
+        },
+        {
+          "step": "request20",
+          "hash": "8QNcoK5Ame99729P9j7fx3d7BcQaWh6wyUvQQhgeDmAS"
+        },
+        {
+          "step": "approve20",
+          "hash": "GcUXxLcdMK6m9KhGzfLRUPzpdMjGyRi1QZbXbf8JubkY"
+        },
+        {
+          "step": "request5",
+          "hash": "HNuEyKXXSxEejtJSdKCGtMrbNgCQVFjusaDDhBqkM6pj"
+        },
+        {
+          "step": "decline5",
+          "hash": "FGGYRJzMGYBK9cpjimKHBZJ51Gn6wP4BZxd8HUoTcyic"
+        },
+        {
+          "step": "request9",
+          "hash": "3YdzHdTyYivyGmGDx583RcArVeexoH33K8GkJTtxmcvw"
+        },
+        {
+          "step": "approve9",
+          "hash": "7YSwDQPa2w7PL5fLUztpANVSgx6FvEroD6ZYhKSLQy8P"
+        },
+        {
+          "step": "external3",
+          "hash": "EFvYaEQa2nbZJMsFmx36MBF9b1Tk1qXK5gwzXucT9bSF"
+        }
+      ],
+      "viewport": "mobile"
+    }
+  ]
 }
