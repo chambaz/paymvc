@@ -50,8 +50,13 @@ contract PayMVC {
     mapping(address account => bool) public registered;
     address[] private directory;
     mapping(address from => mapping(bytes32 operation => Record)) private records;
+    /// @dev Each entry's key, stored once. A key takes two slots, and a new slot is the
+    /// largest storage cost, so the per-account histories hold packed indexes into this
+    /// array: eight `uint32` indexes share one slot. The identity of an entry is still its
+    /// creator and operation ID; an index is only where its key is stored.
+    Key[] private keys;
     // Per-account indexes make history readable without an off-chain indexer.
-    mapping(address account => Key[]) private history;
+    mapping(address account => uint32[]) private history;
 
     event Registered(address indexed account);
     event Created(
@@ -61,7 +66,9 @@ contract PayMVC {
         uint256 amount,
         Kind kind
     );
-    event Resolved(address indexed from, bytes32 indexed operation, State state);
+    event Resolved(
+        address indexed from, bytes32 indexed operation, address indexed to, State state
+    );
 
     error AlreadyRegistered();
     error NotRegistered();
@@ -117,13 +124,13 @@ contract PayMVC {
         Record storage found = pending(from, operation);
         found.state = State.Paid;
         pay(from, found.amount, deadline, v, r, s);
-        emit Resolved(from, operation, State.Paid);
+        emit Resolved(from, operation, msg.sender, State.Paid);
     }
 
     /// @notice Declines the pending request `(from, operation)`. No funds move.
     function decline(address from, bytes32 operation) external {
         pending(from, operation).state = State.Declined;
-        emit Resolved(from, operation, State.Declined);
+        emit Resolved(from, operation, msg.sender, State.Declined);
     }
 
     function profileCount() external view returns (uint256) {
@@ -158,11 +165,11 @@ contract PayMVC {
         returns (Entry[] memory page)
     {
         if (limit == 0 || limit > MAX_PAGE) revert InvalidPage();
-        Key[] storage keys = history[account];
-        uint256 end = min(before, keys.length);
+        uint32[] storage indexes = history[account];
+        uint256 end = min(before, indexes.length);
         page = new Entry[](min(end, limit));
         for (uint256 i; i < page.length; i++) {
-            Key storage key = keys[end - 1 - i];
+            Key storage key = keys[indexes[end - 1 - i]];
             page[i] = load(key.from, key.operation);
         }
     }
@@ -178,8 +185,13 @@ contract PayMVC {
         // casting to 'uint64' is safe because the amount check above caps it at MAX_AMOUNT
         // forge-lint: disable-next-line(unsafe-typecast)
         records[msg.sender][operation] = Record(other, uint64(amount), kind, state);
-        history[msg.sender].push(Key(msg.sender, operation));
-        history[other].push(Key(msg.sender, operation));
+        // casting to 'uint32' is safe: 2^32 entries would cost far more gas than any chain
+        // can spend, and the push below would run out of gas first
+        // forge-lint: disable-next-line(unsafe-typecast)
+        uint32 index = uint32(keys.length);
+        keys.push(Key(msg.sender, operation));
+        history[msg.sender].push(index);
+        history[other].push(index);
         emit Created(msg.sender, operation, other, amount, kind);
     }
 

@@ -14,6 +14,7 @@ interface Vm {
     function expectRevert(bytes4) external;
     function expectRevert(bytes calldata) external;
     function expectEmit(address emitter) external;
+    function warp(uint256 timestamp) external;
 }
 
 contract PayMVCTest {
@@ -43,11 +44,17 @@ contract PayMVCTest {
 
     /// @dev Signs an EIP-2612 permit for the app to spend `amount` of the signer's credits.
     function permit(uint256 key, uint256 amount) internal view returns (uint8, bytes32, bytes32) {
+        return permitFor(key, address(app), amount, type(uint256).max);
+    }
+
+    function permitFor(uint256 key, address spender, uint256 amount, uint256 deadline)
+        internal
+        view
+        returns (uint8, bytes32, bytes32)
+    {
         address owner = vm.addr(key);
         bytes32 permitHash = keccak256(
-            abi.encode(
-                PERMIT_TYPEHASH, owner, address(app), amount, token.nonces(owner), type(uint256).max
-            )
+            abi.encode(PERMIT_TYPEHASH, owner, spender, amount, token.nonces(owner), deadline)
         );
         return
             vm.sign(
@@ -106,11 +113,17 @@ contract PayMVCTest {
         vm.prank(alice);
         app.request(bob, 20, OP1);
         vm.expectEmit(address(app));
-        emit PayMVC.Resolved(alice, OP1, PayMVC.State.Paid);
+        emit PayMVC.Resolved(alice, OP1, bob, PayMVC.State.Paid);
         approve(BOB, alice, OP1, 20);
         vm.expectEmit(address(app));
         emit PayMVC.Created(bob, OP1, alice, 5, PayMVC.Kind.Transfer);
         send(BOB, alice, 5, OP1);
+        vm.prank(alice);
+        app.request(bob, 3, OP2);
+        vm.expectEmit(address(app));
+        emit PayMVC.Resolved(alice, OP2, bob, PayMVC.State.Declined);
+        vm.prank(bob);
+        app.decline(alice, OP2);
     }
 
     function testSendCreatesPaidTransferInOneCall() public {
@@ -219,6 +232,48 @@ contract PayMVCTest {
         vm.prank(bob);
         app.send(alice, 5, OP1, type(uint256).max, v, r, s);
         require(token.balanceOf(alice) == 100 && token.balanceOf(bob) == 100);
+    }
+
+    /// An expired permit or a permit for another spender sets no allowance, so the payment
+    /// fails with the token's allowance error and nothing moves.
+    function testExpiredOrMisdirectedPermitPaysNothing() public {
+        vm.warp(1000);
+        (uint8 v, bytes32 r, bytes32 s) = permitFor(ALICE, address(app), 5, 999);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IERC20Errors.ERC20InsufficientAllowance.selector, address(app), 0, 5
+            )
+        );
+        vm.prank(alice);
+        app.send(bob, 5, OP1, 999, v, r, s);
+        (v, r, s) = permitFor(ALICE, outsider, 5, type(uint256).max);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IERC20Errors.ERC20InsufficientAllowance.selector, address(app), 0, 5
+            )
+        );
+        vm.prank(alice);
+        app.send(bob, 5, OP1, type(uint256).max, v, r, s);
+        require(token.balanceOf(alice) == 100 && token.balanceOf(bob) == 100);
+    }
+
+    /// A standard ERC-20 allowance pays even when the permit is not valid.
+    function testStandardAllowancePaysWithoutAValidPermit() public {
+        vm.prank(alice);
+        token.approve(address(app), 10);
+        vm.prank(alice);
+        app.send(bob, 10, OP1, 0, 0, bytes32(0), bytes32(0));
+        require(token.balanceOf(bob) == 110 && token.allowance(alice, address(app)) == 0);
+    }
+
+    function testFuzzInvalidAmountsRevert(uint256 amount) public {
+        if (amount != 0 && amount <= app.MAX_AMOUNT()) amount += app.MAX_AMOUNT();
+        vm.expectRevert(PayMVC.InvalidAmount.selector);
+        vm.prank(alice);
+        app.request(bob, amount, OP1);
+        vm.expectRevert(PayMVC.InvalidAmount.selector);
+        vm.prank(alice);
+        app.send(bob, amount, OP1, 0, 0, bytes32(0), bytes32(0));
     }
 
     function testApprovalAuthorizationAndAtomicity() public {
