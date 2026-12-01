@@ -60,5 +60,119 @@
         "hash": "3rXxCFcgUkppm2Fg8qZWXv75iRrUvruHjb4G4SM1hXkFn45eZcaTxw7qRgHqNoNH82VBYTiAewdmVvkMmnfkXq9N"
       }
     ]
-  }
+  },
+  "browser": [
+    {
+      "revision": "7827b9b34a607fee51d8f7f7603289acac8d2a21",
+      "date": "2026-12-01T22:57:23.852Z",
+      "result": "passed",
+      "balances": {
+        "a": "85",
+        "b": "115"
+      },
+      "activity": {
+        "a": 4,
+        "b": 4
+      },
+      "transactions": [
+        {
+          "step": "a:register",
+          "hash": "589DYPFZg5YXkBY3R1D4ymWCuoMd2ZzwSmxZqcvPKhzG7WxuY9roa4ioXjJQp2gVW4JXEENRXU49nhDFEMC6LATw"
+        },
+        {
+          "step": "b:register",
+          "hash": "3eFQiP8UaLMEm8UcnncPgx4YGWUgdt8waeTi1XU2AQ2qcewnLwti7VbDqjEjPmhktwXBhboC6nb1EBEGqMBLLbyj"
+        },
+        {
+          "step": "a:send 7",
+          "hash": "3gdsrK3NRS6bJAkEMbrnp7NnHdZ4fdyWXbwsyszAMwudw48WfLsiBDPX9rHL67xBQU9EcdPX2p5KgnZatzgXKobJ"
+        },
+        {
+          "step": "b:request 20",
+          "hash": "2VqLRiGp5MCjNNqedsHDLGeMnNQmozjo2RefEyEURUkV3Z3nSnHe1GbnXL2PK35DUUYXawPN37zMPuyWA4ekngZn"
+        },
+        {
+          "step": "a:approve 20",
+          "hash": "3oRRias6YeeJ5g4DJiLEAwvjLegKvciXXeJJfQQYWiVNYTe69Ts4GCQHnqiAsoZYdb3bMWRf6uZHHD6GYvLPB4PJ"
+        },
+        {
+          "step": "b:request 5",
+          "hash": "3vud7HaP3dq5cpaK7fQKR8UkHCQprpe1DbjQDe2YEzcxK7DsTk9HxtSPmcqGo9a2LxgdT5cHguistk5tfqEgpsYM"
+        },
+        {
+          "step": "a:decline 5",
+          "hash": "qgw6MVtGNqpVarLqmzCbhufqFdn4gi3EJTZhXM9TpD62LkLVUfcWsRYxYPQu2e3fuPScdqHLgCCFXUtCYmoDvEW"
+        },
+        {
+          "step": "a:request 9",
+          "hash": "5wZtX5G9hRLiQmDJX5spB94nJKns9a3xnny8T5G8eBHDm7rfGsnqCWZFqCVXb7p6nkZQzBTZkog88PzGdHyZ31Mp"
+        },
+        {
+          "step": "b:approve 9",
+          "hash": "K6pbxzUNvc2ytNZXDJAsZxd7QHLbXGMqYrdD4x7XYEnkiss2BtUYZJnTAjFaHMTAXXiCw5ZsD6Gj897YUGQa1yW"
+        },
+        {
+          "step": "b:external transfer 3",
+          "hash": "3cQ9tbK1qbyppdUafestwPn43esTX1RaqAv9VKWGsdaCAEPd34Eko6zXbakiBmB8fnQSqstX7mZd4AK5AVKASRsX"
+        }
+      ],
+      "viewport": "desktop"
+    },
+    {
+      "revision": "7827b9b34a607fee51d8f7f7603289acac8d2a21",
+      "date": "2026-12-01T22:59:31.008Z",
+      "result": "passed",
+      "balances": {
+        "a": "85",
+        "b": "115"
+      },
+      "activity": {
+        "a": 4,
+        "b": 4
+      },
+      "transactions": [
+        {
+          "step": "a:register",
+          "hash": "27vrkwdjG7C72fronctruyzbrQWXvgLJDQcvbLrKTAxwKrCQULmBN31i4FEDnwciYogeVC9vD7eFBrwPahsuxp4h"
+        },
+        {
+          "step": "b:register",
+          "hash": "3ANs9dXAx7i2y8aKhoJTKDEqpiDsCRJvH2WuvqxiNHzCGknPWVUmoHMyUC7bgS4eciLkcFYNf2Hb5KdfvUk1VuUS"
+        },
+        {
+          "step": "a:send 7",
+          "hash": "62gV3ekXh5jWi2quyNipMz8DdQBXjTDNGSuD1W1bkXBAAsYVXNtxUuFPTpP4vLgKWTZo23YxhtW8dBugWXFrNvLs"
+        },
+        {
+          "step": "b:request 20",
+          "hash": "2HQUig4iQooS5qQBMhN4AK4C85BwZoV3X75SnuLgRPNP32PJUpPmUDEUR6D2dK8cpwWhNCNhmkxgBNW2xuM63ExX"
+        },
+        {
+          "step": "a:approve 20",
+          "hash": "xnwL7hoU7wziRBGxswH4GTB2B4mS5vyk5L25xqyJAXuDuGcAFEnEwL2Qf1pGZDRhoW28WSmy45KCqMtdwqDdqVL"
+        },
+        {
+          "step": "b:request 5",
+          "hash": "3XYNd2QaMEFXreWie7ihmEfx1CYLwBnC8ThjcTeob5shgCufcQRyYijJUzL2MwtBUZmqXbdBi3FqzzTpgMgxUiWf"
+        },
+        {
+          "step": "a:decline 5",
+          "hash": "5S9KM5a8wr5Vx4cHVnvUDKeqNjcKXouXsJuxiY88GZNf445UigMDe6buxcTCXAqjrzqtxNzw9qKvhtMnDLryjw5V"
+        },
+        {
+          "step": "a:request 9",
+          "hash": "4UA4FGvvHv1S4DDHn1LJXRdh9UHDtKSoKfKEx3s4XNgTSQDAER3e3RASnJ9YjKqvWSPM1extiV7zqZvdeZ5HoE15"
+        },
+        {
+          "step": "b:approve 9",
+          "hash": "2JzkGu8Jf4Ke2aD6y8aFAHkzeoecACgYHX61h8rBZvTX5r6G5rGEefFsjPEamAUudEFpvVRWh2yDX64cvHFL4QJ9"
+        },
+        {
+          "step": "b:external transfer 3",
+          "hash": "2HiyFPrMaCMzs1Ezh2dKphE91sYaU7NHdG95qHN6z9TbyAuoZ8Rv9nPvUwdFpGgimdAcHAbf3fFUyXvRBtHHn5S5"
+        }
+      ],
+      "viewport": "mobile"
+    }
+  ]
 }
