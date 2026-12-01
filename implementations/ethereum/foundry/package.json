@@ -21,6 +21,7 @@
     "test:conformance": "node ../../../conformance/verify.mjs",
     "contracts:build": "forge build && tsx scripts/generate-abi.ts",
     "deploy": "tsx scripts/deploy.ts",
+    "verify": "tsx scripts/verify.ts",
     "local": "tsx scripts/local.ts",
     "test:live": "tsx scripts/live.ts",
     "test:live:browser": "tsx scripts/live-browser.ts"
