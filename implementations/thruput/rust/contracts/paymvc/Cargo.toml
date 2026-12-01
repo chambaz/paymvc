@@ -42,3 +42,5 @@ thruput-sdk = { workspace = true, features = ["std"] }
 [dev-dependencies]
 paymvc = { path = ".", features = ["dev"] }
 credits = { path = "../credits", features = ["dev"] }
+# The published ERC-20 conformance suite, run against the credits token.
+thruput-erc20-native-test = { workspace = true, features = ["metadata"] }

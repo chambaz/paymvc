@@ -26,8 +26,12 @@ macro_rules! scenario {
 }
 
 scenario!(registration_is_atomic_and_once);
+scenario!(deployment_fails_when_the_token_is_taken);
+scenario!(same_block_registrations_serialize);
+scenario!(same_block_payments_conflict_only_per_account);
 scenario!(payments_and_request_lifecycle);
 scenario!(payments_need_the_payers_allowance);
+scenario!(payment_batches_keep_an_existing_allowance);
 scenario!(operation_ids_are_unique_per_sender);
 scenario!(only_payer_can_resolve);
 scenario!(same_block_resolutions_have_one_winner);
@@ -38,3 +42,12 @@ scenario!(activity_cursor_is_stable);
 scenario!(full_pages_fit_the_return_buffer);
 scenario!(credits_follow_the_token_rules);
 scenario!(events_describe_each_change);
+
+/// The credits token passes the published ERC-20 conformance suite.
+#[test]
+#[ignore = "requires RV32 builds — run via `npm run contracts:test`"]
+fn credits_pass_the_erc20_conformance_suite() {
+    let env = TestEnvironment::no_cost();
+    let token = env.setup_create_contract(&load_rv32_contract(artifact("credits.rv32a")));
+    thruput_erc20_native_test::test_erc20_contract(env, &token);
+}
