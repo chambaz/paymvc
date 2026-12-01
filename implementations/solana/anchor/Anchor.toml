@@ -9,10 +9,10 @@ resolution = true
 skip-lint = false
 
 [programs.localnet]
-paymvc = "2LqK3mU8MZ1Hc3nBHqwhpFvH44bqbJJ9YQyEJLH6mywa"
+paymvc = "FxLTNK3x1GRgMByntrM5PRaWznWMttTrAibB4cGq6Hqy"
 
 [programs.devnet]
-paymvc = "2LqK3mU8MZ1Hc3nBHqwhpFvH44bqbJJ9YQyEJLH6mywa"
+paymvc = "FxLTNK3x1GRgMByntrM5PRaWznWMttTrAibB4cGq6Hqy"
 
 [provider]
 cluster = "localnet"

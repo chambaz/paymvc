@@ -16,7 +16,7 @@ solana_security_txt::security_txt! {
     source_code: "https://github.com/chambaz/paymvc"
 }
 
-declare_id!("2LqK3mU8MZ1Hc3nBHqwhpFvH44bqbJJ9YQyEJLH6mywa");
+declare_id!("FxLTNK3x1GRgMByntrM5PRaWznWMttTrAibB4cGq6Hqy");
 
 #[program]
 pub mod paymvc {
@@ -31,15 +31,17 @@ pub mod paymvc {
         Ok(())
     }
 
-    /// The caller registers itself: one profile, one directory member, and 100 credits.
+    /// The caller registers itself: one profile, one directory entry, and 100 credits.
     pub fn register(ctx: Context<Register>) -> Result<()> {
-        let accounts = ctx.accounts;
+        let accounts = &mut *ctx.accounts;
+        let owner = accounts.owner.key();
         accounts.profile.set_inner(Profile {
-            owner: accounts.owner.key(),
+            owner,
             activity_count: 0,
             bump: ctx.bumps.profile,
         });
-        accounts.member.owner = accounts.owner.key();
+        let index = accounts.directory.count;
+        accounts.members.owners[(index % DIRECTORY_PAGE) as usize] = owner;
         accounts.directory.count += 1;
         let seeds: &[&[u8]] = &[b"authority", &[ctx.bumps.authority]];
         token::mint_to(
@@ -53,13 +55,15 @@ pub mod paymvc {
                 &[seeds],
             ),
             100,
-        )
+        )?;
+        emit_cpi!(Registered { account: owner });
+        Ok(())
     }
 
     /// The caller pays `to`. The entry is created Paid, and the tokens move in the same instruction.
     pub fn send(ctx: Context<Send>, to: Pubkey, amount: u64, operation: [u8; 32]) -> Result<()> {
         validate(amount, operation)?;
-        let accounts = ctx.accounts;
+        let accounts = &mut *ctx.accounts;
         token::transfer_checked(
             CpiContext::new(
                 accounts.token_program.key(),
@@ -89,6 +93,13 @@ pub mod paymvc {
             &mut accounts.from_activity,
         );
         add_activity(entry, &mut accounts.to_profile, &mut accounts.to_activity);
+        emit_cpi!(Created {
+            from: ctx.accounts.from.key(),
+            to,
+            operation,
+            amount,
+            kind: Kind::Transfer,
+        });
         Ok(())
     }
 
@@ -100,7 +111,7 @@ pub mod paymvc {
         operation: [u8; 32],
     ) -> Result<()> {
         validate(amount, operation)?;
-        let accounts = ctx.accounts;
+        let accounts = &mut *ctx.accounts;
         accounts.entry.set_inner(Entry {
             from: accounts.from.key(),
             to: payer,
@@ -121,14 +132,19 @@ pub mod paymvc {
             &mut accounts.payer_profile,
             &mut accounts.payer_activity,
         );
+        emit_cpi!(Created {
+            from: ctx.accounts.from.key(),
+            to: payer,
+            operation,
+            amount,
+            kind: Kind::Request,
+        });
         Ok(())
     }
 
     /// The intended payer pays a Pending request. If the transfer fails, the request stays Pending.
-    /// `from` and `operation` only locate the entry; the account constraints use them.
-    #[allow(unused_variables)]
     pub fn approve(ctx: Context<Approve>, from: Pubkey, operation: [u8; 32]) -> Result<()> {
-        let accounts = ctx.accounts;
+        let accounts = &mut *ctx.accounts;
         token::transfer_checked(
             CpiContext::new(
                 accounts.token_program.key(),
@@ -143,13 +159,24 @@ pub mod paymvc {
             0,
         )?;
         accounts.entry.state = State::Paid;
+        emit_cpi!(Resolved {
+            from,
+            to: ctx.accounts.payer.key(),
+            operation,
+            state: State::Paid,
+        });
         Ok(())
     }
 
     /// The intended payer declines a Pending request. No funds move.
-    #[allow(unused_variables)]
     pub fn decline(ctx: Context<Decline>, from: Pubkey, operation: [u8; 32]) -> Result<()> {
         ctx.accounts.entry.state = State::Declined;
+        emit_cpi!(Resolved {
+            from,
+            to: ctx.accounts.payer.key(),
+            operation,
+            state: State::Declined,
+        });
         Ok(())
     }
 }
@@ -172,6 +199,36 @@ fn activity_page(profile: &Profile) -> [u8; 8] {
     (profile.activity_count / ACTIVITY_PAGE).to_le_bytes()
 }
 
+/// The directory page that holds the next registration.
+fn directory_page(directory: &Directory) -> [u8; 8] {
+    (directory.count / DIRECTORY_PAGE).to_le_bytes()
+}
+
+/// An account registered and received its allocation.
+#[event]
+pub struct Registered {
+    pub account: Pubkey,
+}
+
+/// A transfer or request was created. `to` is the recipient or the intended payer.
+#[event]
+pub struct Created {
+    pub from: Pubkey,
+    pub to: Pubkey,
+    pub operation: [u8; 32],
+    pub amount: u64,
+    pub kind: Kind,
+}
+
+/// A request was paid or declined. `to` is the payer who resolved it.
+#[event]
+pub struct Resolved {
+    pub from: Pubkey,
+    pub to: Pubkey,
+    pub operation: [u8; 32],
+    pub state: State,
+}
+
 #[derive(Accounts)]
 pub struct Initialize<'info> {
     #[account(mut)]
@@ -187,6 +244,7 @@ pub struct Initialize<'info> {
     pub system_program: Program<'info, System>,
 }
 
+#[event_cpi]
 #[derive(Accounts)]
 pub struct Register<'info> {
     #[account(mut)]
@@ -196,8 +254,9 @@ pub struct Register<'info> {
     pub profile: Account<'info, Profile>,
     #[account(mut, seeds = [b"directory"], bump = directory.bump)]
     pub directory: Account<'info, Directory>,
-    #[account(init, payer = owner, space = 8 + Member::INIT_SPACE, seeds = [b"member".as_ref(), &directory.count.to_le_bytes()], bump)]
-    pub member: Account<'info, Member>,
+    /// The page for the next directory index. Like activity, a page is created with its first entry.
+    #[account(init_if_needed, payer = owner, space = 8 + Members::INIT_SPACE, seeds = [b"members".as_ref(), &directory_page(&directory)], bump)]
+    pub members: Box<Account<'info, Members>>,
     #[account(mut, seeds = [b"mint"], bump)]
     pub mint: Account<'info, Mint>,
     /// CHECK: Seeds constrain the mint authority.
@@ -210,6 +269,7 @@ pub struct Register<'info> {
     pub system_program: Program<'info, System>,
 }
 
+#[event_cpi]
 #[derive(Accounts)]
 #[instruction(to: Pubkey, amount: u64, operation: [u8; 32])]
 pub struct Send<'info> {
@@ -221,7 +281,8 @@ pub struct Send<'info> {
     #[account(mut, seeds = [b"profile", to.as_ref()], bump = to_profile.bump)]
     pub to_profile: Account<'info, Profile>,
     /// `init` fails if `(from, operation)` was used. The participant check runs here,
-    /// before the activity accounts are created, so a self-payment fails with InvalidParticipants.
+    /// before the activity accounts are created, so a self-payment fails with
+    /// InvalidParticipants. Anchor would also reject the duplicate mutable profile.
     #[account(
         init, payer = from, space = 8 + Entry::INIT_SPACE,
         seeds = [b"entry", from.key().as_ref(), &operation], bump,
@@ -242,6 +303,7 @@ pub struct Send<'info> {
     pub system_program: Program<'info, System>,
 }
 
+#[event_cpi]
 #[derive(Accounts)]
 #[instruction(payer: Pubkey, amount: u64, operation: [u8; 32])]
 pub struct Request<'info> {
@@ -264,6 +326,7 @@ pub struct Request<'info> {
     pub system_program: Program<'info, System>,
 }
 
+#[event_cpi]
 #[derive(Accounts)]
 #[instruction(from: Pubkey, operation: [u8; 32])]
 pub struct Approve<'info> {
@@ -285,6 +348,7 @@ pub struct Approve<'info> {
 }
 
 /// Decline needs only the payer and the entry. It never touches token accounts.
+#[event_cpi]
 #[derive(Accounts)]
 #[instruction(from: Pubkey, operation: [u8; 32])]
 pub struct Decline<'info> {

@@ -33,6 +33,10 @@ const config = parseDeployment({
   program: PAYMVC_PROGRAM_ADDRESS,
   genesisHash: await client.getGenesisHash().send(),
   faucetUrl: "https://faucet.solana.com",
+  // The deploy script checks that the deployed program hashes like the local build.
+  ...(process.env.PROGRAM_HASH
+    ? { programHash: process.env.PROGRAM_HASH }
+    : {}),
 });
 const deployer = await createKeyPairSignerFromBytes(
   new Uint8Array(JSON.parse(readFileSync(".local/deployer.json", "utf8"))),
@@ -90,10 +94,18 @@ if (!existing.value) {
       .getBlockHeight({ commitment: "finalized" })
       .send();
     if (height > BigInt(saved.lastValidBlockHeight)) {
+      // As in the browser: "not found" proves absence only from a node that has
+      // reached the finalized slot. A lagging node's answer is checked again.
+      const finalized = await client
+        .getSlot({ commitment: "finalized" })
+        .send();
       const final = await client
         .getSignatureStatuses([saved.hash], { searchTransactionHistory: true })
         .send();
-      if (final.value[0]) continue;
+      if (final.value[0] || final.context.slot < finalized) {
+        await new Promise((resolve) => setTimeout(resolve, 1_000));
+        continue;
+      }
       rmSync(path);
       throw new Error("Initialization expired. Rerun to sign a new one.");
     }

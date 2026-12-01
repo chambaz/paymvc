@@ -63,7 +63,7 @@ export type RegisterInstruction<
   TAccountOwner extends string | AccountMeta<string> = string,
   TAccountProfile extends string | AccountMeta<string> = string,
   TAccountDirectory extends string | AccountMeta<string> = string,
-  TAccountMember extends string | AccountMeta<string> = string,
+  TAccountMembers extends string | AccountMeta<string> = string,
   TAccountMint extends string | AccountMeta<string> = string,
   TAccountAuthority extends string | AccountMeta<string> = string,
   TAccountCredits extends string | AccountMeta<string> = string,
@@ -73,6 +73,8 @@ export type RegisterInstruction<
     "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
   TAccountSystemProgram extends string | AccountMeta<string> =
     "11111111111111111111111111111111",
+  TAccountEventAuthority extends string | AccountMeta<string> = string,
+  TAccountProgram extends string | AccountMeta<string> = string,
   TRemainingAccounts extends readonly AccountMeta<string>[] = [],
 > = Instruction<TProgram> &
   InstructionWithData<ReadonlyUint8Array> &
@@ -88,9 +90,9 @@ export type RegisterInstruction<
       TAccountDirectory extends string
         ? WritableAccount<TAccountDirectory>
         : TAccountDirectory,
-      TAccountMember extends string
-        ? WritableAccount<TAccountMember>
-        : TAccountMember,
+      TAccountMembers extends string
+        ? WritableAccount<TAccountMembers>
+        : TAccountMembers,
       TAccountMint extends string
         ? WritableAccount<TAccountMint>
         : TAccountMint,
@@ -109,6 +111,12 @@ export type RegisterInstruction<
       TAccountSystemProgram extends string
         ? ReadonlyAccount<TAccountSystemProgram>
         : TAccountSystemProgram,
+      TAccountEventAuthority extends string
+        ? ReadonlyAccount<TAccountEventAuthority>
+        : TAccountEventAuthority,
+      TAccountProgram extends string
+        ? ReadonlyAccount<TAccountProgram>
+        : TAccountProgram,
       ...TRemainingAccounts,
     ]
   >;
@@ -144,7 +152,7 @@ export type RegisterAsyncInput<
   TAccountOwner extends InstructionSignerInput = InstructionSignerInput,
   TAccountProfile extends InstructionAccountInput = InstructionAccountInput,
   TAccountDirectory extends InstructionAccountInput = InstructionAccountInput,
-  TAccountMember extends InstructionAccountInput = InstructionAccountInput,
+  TAccountMembers extends InstructionAccountInput = InstructionAccountInput,
   TAccountMint extends InstructionAccountInput = InstructionAccountInput,
   TAccountAuthority extends InstructionAccountInput = InstructionAccountInput,
   TAccountCredits extends InstructionAccountInput = InstructionAccountInput,
@@ -154,44 +162,54 @@ export type RegisterAsyncInput<
     InstructionAccountInput,
   TAccountSystemProgram extends InstructionAccountInput =
     InstructionAccountInput,
+  TAccountEventAuthority extends InstructionAccountInput =
+    InstructionAccountInput,
+  TAccountProgram extends InstructionAccountInput = InstructionAccountInput,
 > = {
   owner: TAccountOwner;
   /** `init` fails if the profile exists, so registration cannot repeat. */
   profile?: TAccountProfile;
   directory?: TAccountDirectory;
-  member: TAccountMember;
+  /** The page for the next directory index. Like activity, a page is created with its first entry. */
+  members: TAccountMembers;
   mint?: TAccountMint;
   authority?: TAccountAuthority;
   credits?: TAccountCredits;
   tokenProgram?: TAccountTokenProgram;
   associatedTokenProgram?: TAccountAssociatedTokenProgram;
   systemProgram?: TAccountSystemProgram;
+  eventAuthority: TAccountEventAuthority;
+  program: TAccountProgram;
 };
 
 export async function getRegisterInstructionAsync<
   TAccountOwner extends InstructionSignerInput,
   TAccountProfile extends InstructionAccountInput,
   TAccountDirectory extends InstructionAccountInput,
-  TAccountMember extends InstructionAccountInput,
+  TAccountMembers extends InstructionAccountInput,
   TAccountMint extends InstructionAccountInput,
   TAccountAuthority extends InstructionAccountInput,
   TAccountCredits extends InstructionAccountInput,
   TAccountTokenProgram extends InstructionAccountInput,
   TAccountAssociatedTokenProgram extends InstructionAccountInput,
   TAccountSystemProgram extends InstructionAccountInput,
+  TAccountEventAuthority extends InstructionAccountInput,
+  TAccountProgram extends InstructionAccountInput,
   TProgramAddress extends Address = typeof PAYMVC_PROGRAM_ADDRESS,
 >(
   input: RegisterAsyncInput<
     TAccountOwner,
     TAccountProfile,
     TAccountDirectory,
-    TAccountMember,
+    TAccountMembers,
     TAccountMint,
     TAccountAuthority,
     TAccountCredits,
     TAccountTokenProgram,
     TAccountAssociatedTokenProgram,
-    TAccountSystemProgram
+    TAccountSystemProgram,
+    TAccountEventAuthority,
+    TAccountProgram
   >,
   config?: {
     programAddress?: TProgramAddress | { readonly address: TProgramAddress };
@@ -212,8 +230,8 @@ export async function getRegisterInstructionAsync<
       InstructionAccountInputAddress<TAccountDirectory>
     >,
     ResolvedInstructionAccountMeta<
-      TAccountMember,
-      InstructionAccountInputAddress<TAccountMember>
+      TAccountMembers,
+      InstructionAccountInputAddress<TAccountMembers>
     >,
     ResolvedInstructionAccountMeta<
       TAccountMint,
@@ -238,6 +256,14 @@ export async function getRegisterInstructionAsync<
     ResolvedInstructionAccountMeta<
       TAccountSystemProgram,
       InstructionAccountInputAddress<TAccountSystemProgram>
+    >,
+    ResolvedInstructionAccountMeta<
+      TAccountEventAuthority,
+      InstructionAccountInputAddress<TAccountEventAuthority>
+    >,
+    ResolvedInstructionAccountMeta<
+      TAccountProgram,
+      InstructionAccountInputAddress<TAccountProgram>
     >
   >
 > {
@@ -264,7 +290,11 @@ export async function getRegisterInstructionAsync<
       isSigner: false,
       isWritable: true,
     },
-    member: { value: input.member ?? null, isSigner: false, isWritable: true },
+    members: {
+      value: input.members ?? null,
+      isSigner: false,
+      isWritable: true,
+    },
     mint: { value: input.mint ?? null, isSigner: false, isWritable: true },
     authority: {
       value: input.authority ?? null,
@@ -288,6 +318,16 @@ export async function getRegisterInstructionAsync<
     },
     systemProgram: {
       value: input.systemProgram ?? null,
+      isSigner: false,
+      isWritable: false,
+    },
+    eventAuthority: {
+      value: input.eventAuthority ?? null,
+      isSigner: false,
+      isWritable: false,
+    },
+    program: {
+      value: input.program ?? null,
       isSigner: false,
       isWritable: false,
     },
@@ -360,13 +400,15 @@ export async function getRegisterInstructionAsync<
       getAccountMeta("owner", accounts.owner),
       getAccountMeta("profile", accounts.profile),
       getAccountMeta("directory", accounts.directory),
-      getAccountMeta("member", accounts.member),
+      getAccountMeta("members", accounts.members),
       getAccountMeta("mint", accounts.mint),
       getAccountMeta("authority", accounts.authority),
       getAccountMeta("credits", accounts.credits),
       getAccountMeta("tokenProgram", accounts.tokenProgram),
       getAccountMeta("associatedTokenProgram", accounts.associatedTokenProgram),
       getAccountMeta("systemProgram", accounts.systemProgram),
+      getAccountMeta("eventAuthority", accounts.eventAuthority),
+      getAccountMeta("program", accounts.program),
     ],
     data: getRegisterInstructionDataEncoder().encode({}),
     programAddress,
@@ -385,8 +427,8 @@ export async function getRegisterInstructionAsync<
       InstructionAccountInputAddress<TAccountDirectory>
     >,
     ResolvedInstructionAccountMeta<
-      TAccountMember,
-      InstructionAccountInputAddress<TAccountMember>
+      TAccountMembers,
+      InstructionAccountInputAddress<TAccountMembers>
     >,
     ResolvedInstructionAccountMeta<
       TAccountMint,
@@ -411,6 +453,14 @@ export async function getRegisterInstructionAsync<
     ResolvedInstructionAccountMeta<
       TAccountSystemProgram,
       InstructionAccountInputAddress<TAccountSystemProgram>
+    >,
+    ResolvedInstructionAccountMeta<
+      TAccountEventAuthority,
+      InstructionAccountInputAddress<TAccountEventAuthority>
+    >,
+    ResolvedInstructionAccountMeta<
+      TAccountProgram,
+      InstructionAccountInputAddress<TAccountProgram>
     >
   >);
 }
@@ -419,7 +469,7 @@ export type RegisterInput<
   TAccountOwner extends InstructionSignerInput = InstructionSignerInput,
   TAccountProfile extends InstructionAccountInput = InstructionAccountInput,
   TAccountDirectory extends InstructionAccountInput = InstructionAccountInput,
-  TAccountMember extends InstructionAccountInput = InstructionAccountInput,
+  TAccountMembers extends InstructionAccountInput = InstructionAccountInput,
   TAccountMint extends InstructionAccountInput = InstructionAccountInput,
   TAccountAuthority extends InstructionAccountInput = InstructionAccountInput,
   TAccountCredits extends InstructionAccountInput = InstructionAccountInput,
@@ -429,44 +479,54 @@ export type RegisterInput<
     InstructionAccountInput,
   TAccountSystemProgram extends InstructionAccountInput =
     InstructionAccountInput,
+  TAccountEventAuthority extends InstructionAccountInput =
+    InstructionAccountInput,
+  TAccountProgram extends InstructionAccountInput = InstructionAccountInput,
 > = {
   owner: TAccountOwner;
   /** `init` fails if the profile exists, so registration cannot repeat. */
   profile: TAccountProfile;
   directory: TAccountDirectory;
-  member: TAccountMember;
+  /** The page for the next directory index. Like activity, a page is created with its first entry. */
+  members: TAccountMembers;
   mint: TAccountMint;
   authority: TAccountAuthority;
   credits: TAccountCredits;
   tokenProgram?: TAccountTokenProgram;
   associatedTokenProgram?: TAccountAssociatedTokenProgram;
   systemProgram?: TAccountSystemProgram;
+  eventAuthority: TAccountEventAuthority;
+  program: TAccountProgram;
 };
 
 export function getRegisterInstruction<
   TAccountOwner extends InstructionSignerInput,
   TAccountProfile extends InstructionAccountInput,
   TAccountDirectory extends InstructionAccountInput,
-  TAccountMember extends InstructionAccountInput,
+  TAccountMembers extends InstructionAccountInput,
   TAccountMint extends InstructionAccountInput,
   TAccountAuthority extends InstructionAccountInput,
   TAccountCredits extends InstructionAccountInput,
   TAccountTokenProgram extends InstructionAccountInput,
   TAccountAssociatedTokenProgram extends InstructionAccountInput,
   TAccountSystemProgram extends InstructionAccountInput,
+  TAccountEventAuthority extends InstructionAccountInput,
+  TAccountProgram extends InstructionAccountInput,
   TProgramAddress extends Address = typeof PAYMVC_PROGRAM_ADDRESS,
 >(
   input: RegisterInput<
     TAccountOwner,
     TAccountProfile,
     TAccountDirectory,
-    TAccountMember,
+    TAccountMembers,
     TAccountMint,
     TAccountAuthority,
     TAccountCredits,
     TAccountTokenProgram,
     TAccountAssociatedTokenProgram,
-    TAccountSystemProgram
+    TAccountSystemProgram,
+    TAccountEventAuthority,
+    TAccountProgram
   >,
   config?: {
     programAddress?: TProgramAddress | { readonly address: TProgramAddress };
@@ -486,8 +546,8 @@ export function getRegisterInstruction<
     InstructionAccountInputAddress<TAccountDirectory>
   >,
   ResolvedInstructionAccountMeta<
-    TAccountMember,
-    InstructionAccountInputAddress<TAccountMember>
+    TAccountMembers,
+    InstructionAccountInputAddress<TAccountMembers>
   >,
   ResolvedInstructionAccountMeta<
     TAccountMint,
@@ -512,6 +572,14 @@ export function getRegisterInstruction<
   ResolvedInstructionAccountMeta<
     TAccountSystemProgram,
     InstructionAccountInputAddress<TAccountSystemProgram>
+  >,
+  ResolvedInstructionAccountMeta<
+    TAccountEventAuthority,
+    InstructionAccountInputAddress<TAccountEventAuthority>
+  >,
+  ResolvedInstructionAccountMeta<
+    TAccountProgram,
+    InstructionAccountInputAddress<TAccountProgram>
   >
 > {
   // Program address.
@@ -537,7 +605,11 @@ export function getRegisterInstruction<
       isSigner: false,
       isWritable: true,
     },
-    member: { value: input.member ?? null, isSigner: false, isWritable: true },
+    members: {
+      value: input.members ?? null,
+      isSigner: false,
+      isWritable: true,
+    },
     mint: { value: input.mint ?? null, isSigner: false, isWritable: true },
     authority: {
       value: input.authority ?? null,
@@ -561,6 +633,16 @@ export function getRegisterInstruction<
     },
     systemProgram: {
       value: input.systemProgram ?? null,
+      isSigner: false,
+      isWritable: false,
+    },
+    eventAuthority: {
+      value: input.eventAuthority ?? null,
+      isSigner: false,
+      isWritable: false,
+    },
+    program: {
+      value: input.program ?? null,
       isSigner: false,
       isWritable: false,
     },
@@ -589,13 +671,15 @@ export function getRegisterInstruction<
       getAccountMeta("owner", accounts.owner),
       getAccountMeta("profile", accounts.profile),
       getAccountMeta("directory", accounts.directory),
-      getAccountMeta("member", accounts.member),
+      getAccountMeta("members", accounts.members),
       getAccountMeta("mint", accounts.mint),
       getAccountMeta("authority", accounts.authority),
       getAccountMeta("credits", accounts.credits),
       getAccountMeta("tokenProgram", accounts.tokenProgram),
       getAccountMeta("associatedTokenProgram", accounts.associatedTokenProgram),
       getAccountMeta("systemProgram", accounts.systemProgram),
+      getAccountMeta("eventAuthority", accounts.eventAuthority),
+      getAccountMeta("program", accounts.program),
     ],
     data: getRegisterInstructionDataEncoder().encode({}),
     programAddress,
@@ -614,8 +698,8 @@ export function getRegisterInstruction<
       InstructionAccountInputAddress<TAccountDirectory>
     >,
     ResolvedInstructionAccountMeta<
-      TAccountMember,
-      InstructionAccountInputAddress<TAccountMember>
+      TAccountMembers,
+      InstructionAccountInputAddress<TAccountMembers>
     >,
     ResolvedInstructionAccountMeta<
       TAccountMint,
@@ -640,6 +724,14 @@ export function getRegisterInstruction<
     ResolvedInstructionAccountMeta<
       TAccountSystemProgram,
       InstructionAccountInputAddress<TAccountSystemProgram>
+    >,
+    ResolvedInstructionAccountMeta<
+      TAccountEventAuthority,
+      InstructionAccountInputAddress<TAccountEventAuthority>
+    >,
+    ResolvedInstructionAccountMeta<
+      TAccountProgram,
+      InstructionAccountInputAddress<TAccountProgram>
     >
   >);
 }
@@ -654,13 +746,16 @@ export type ParsedRegisterInstruction<
     /** `init` fails if the profile exists, so registration cannot repeat. */
     profile: TAccountMetas[1];
     directory: TAccountMetas[2];
-    member: TAccountMetas[3];
+    /** The page for the next directory index. Like activity, a page is created with its first entry. */
+    members: TAccountMetas[3];
     mint: TAccountMetas[4];
     authority: TAccountMetas[5];
     credits: TAccountMetas[6];
     tokenProgram: TAccountMetas[7];
     associatedTokenProgram: TAccountMetas[8];
     systemProgram: TAccountMetas[9];
+    eventAuthority: TAccountMetas[10];
+    program: TAccountMetas[11];
   };
   data: RegisterInstructionData;
 };
@@ -673,12 +768,12 @@ export function parseRegisterInstruction<
     InstructionWithAccounts<TAccountMetas> &
     InstructionWithData<ReadonlyUint8Array>,
 ): ParsedRegisterInstruction<TProgram, TAccountMetas> {
-  if (instruction.accounts.length < 10) {
+  if (instruction.accounts.length < 12) {
     throw new SolanaError(
       SOLANA_ERROR__PROGRAM_CLIENTS__INSUFFICIENT_ACCOUNT_METAS,
       {
         actualAccountMetas: instruction.accounts.length,
-        expectedAccountMetas: 10,
+        expectedAccountMetas: 12,
       },
     );
   }
@@ -694,13 +789,15 @@ export function parseRegisterInstruction<
       owner: getNextAccount(),
       profile: getNextAccount(),
       directory: getNextAccount(),
-      member: getNextAccount(),
+      members: getNextAccount(),
       mint: getNextAccount(),
       authority: getNextAccount(),
       credits: getNextAccount(),
       tokenProgram: getNextAccount(),
       associatedTokenProgram: getNextAccount(),
       systemProgram: getNextAccount(),
+      eventAuthority: getNextAccount(),
+      program: getNextAccount(),
     },
     data: getRegisterInstructionDataDecoder().decode(instruction.data),
   };

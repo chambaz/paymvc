@@ -17,6 +17,8 @@ import {
   fixEncoderSize,
   getAddressDecoder,
   getAddressEncoder,
+  getArrayDecoder,
+  getArrayEncoder,
   getBytesDecoder,
   getBytesEncoder,
   getStructDecoder,
@@ -39,111 +41,114 @@ import {
   type ReadonlyUint8Array,
 } from "@solana/kit";
 
-export const MEMBER_DISCRIMINATOR: ReadonlyUint8Array = new Uint8Array([
-  54, 19, 162, 21, 29, 166, 17, 198,
+export const MEMBERS_DISCRIMINATOR: ReadonlyUint8Array = new Uint8Array([
+  18, 249, 51, 126, 240, 242, 124, 117,
 ]);
 
-export function getMemberDiscriminatorBytes(): ReadonlyUint8Array {
-  return fixEncoderSize(getBytesEncoder(), 8).encode(MEMBER_DISCRIMINATOR);
+export function getMembersDiscriminatorBytes(): ReadonlyUint8Array {
+  return fixEncoderSize(getBytesEncoder(), 8).encode(MEMBERS_DISCRIMINATOR);
 }
 
-export type Member = { discriminator: ReadonlyUint8Array; owner: Address };
+export type Members = {
+  discriminator: ReadonlyUint8Array;
+  owners: Array<Address>;
+};
 
-export type MemberArgs = { owner: Address | HasAddress };
+export type MembersArgs = { owners: Array<Address | HasAddress> };
 
-/** Gets the encoder for {@link MemberArgs} account data. */
-export function getMemberEncoder(): FixedSizeEncoder<MemberArgs> {
+/** Gets the encoder for {@link MembersArgs} account data. */
+export function getMembersEncoder(): FixedSizeEncoder<MembersArgs> {
   return transformEncoder(
     getStructEncoder([
       ["discriminator", fixEncoderSize(getBytesEncoder(), 8)],
-      ["owner", getAddressEncoder()],
+      ["owners", getArrayEncoder(getAddressEncoder(), { size: 32 })],
     ]),
-    (value) => ({ ...value, discriminator: MEMBER_DISCRIMINATOR }),
+    (value) => ({ ...value, discriminator: MEMBERS_DISCRIMINATOR }),
   );
 }
 
-/** Gets the decoder for {@link Member} account data. */
-export function getMemberDecoder(): FixedSizeDecoder<Member> {
+/** Gets the decoder for {@link Members} account data. */
+export function getMembersDecoder(): FixedSizeDecoder<Members> {
   return getStructDecoder([
     ["discriminator", fixDecoderSize(getBytesDecoder(), 8)],
-    ["owner", getAddressDecoder()],
+    ["owners", getArrayDecoder(getAddressDecoder(), { size: 32 })],
   ]);
 }
 
-/** Gets the codec for {@link Member} account data. */
-export function getMemberCodec(): FixedSizeCodec<MemberArgs, Member> {
-  return combineCodec(getMemberEncoder(), getMemberDecoder());
+/** Gets the codec for {@link Members} account data. */
+export function getMembersCodec(): FixedSizeCodec<MembersArgs, Members> {
+  return combineCodec(getMembersEncoder(), getMembersDecoder());
 }
 
-export function decodeMember<TAddress extends string = string>(
+export function decodeMembers<TAddress extends string = string>(
   encodedAccount: EncodedAccount<TAddress>,
-): Account<Member, TAddress>;
-export function decodeMember<TAddress extends string = string>(
+): Account<Members, TAddress>;
+export function decodeMembers<TAddress extends string = string>(
   encodedAccount: MaybeEncodedAccount<TAddress>,
-): MaybeAccount<Member, TAddress>;
-export function decodeMember<TAddress extends string = string>(
+): MaybeAccount<Members, TAddress>;
+export function decodeMembers<TAddress extends string = string>(
   encodedAccount: EncodedAccount<TAddress> | MaybeEncodedAccount<TAddress>,
-): Account<Member, TAddress> | MaybeAccount<Member, TAddress> {
+): Account<Members, TAddress> | MaybeAccount<Members, TAddress> {
   return decodeAccount(
     encodedAccount as MaybeEncodedAccount<TAddress>,
-    getMemberDecoder(),
+    getMembersDecoder(),
   );
 }
 
-export async function fetchMember<TAddress extends string = string>(
+export async function fetchMembers<TAddress extends string = string>(
   rpc:
     | Parameters<typeof fetchEncodedAccount>[0]
     | ClientWithRpc<GetAccountInfoApi>,
   address: Address<TAddress> | HasAddress<TAddress>,
   config?: FetchAccountConfig,
-): Promise<Account<Member, TAddress>> {
-  const maybeAccount = await fetchMaybeMember(rpc, address, config);
+): Promise<Account<Members, TAddress>> {
+  const maybeAccount = await fetchMaybeMembers(rpc, address, config);
   assertAccountExists(maybeAccount);
   return maybeAccount;
 }
 
-export async function fetchMaybeMember<TAddress extends string = string>(
+export async function fetchMaybeMembers<TAddress extends string = string>(
   rpc:
     | Parameters<typeof fetchEncodedAccount>[0]
     | ClientWithRpc<GetAccountInfoApi>,
   address: Address<TAddress> | HasAddress<TAddress>,
   config?: FetchAccountConfig,
-): Promise<MaybeAccount<Member, TAddress>> {
+): Promise<MaybeAccount<Members, TAddress>> {
   const maybeAccount = await fetchEncodedAccount(
     "rpc" in rpc ? rpc.rpc : rpc,
     typeof address === "string" ? address : address.address,
     config,
   );
-  return decodeMember(maybeAccount);
+  return decodeMembers(maybeAccount);
 }
 
-export async function fetchAllMember(
+export async function fetchAllMembers(
   rpc:
     | Parameters<typeof fetchEncodedAccounts>[0]
     | ClientWithRpc<GetMultipleAccountsApi>,
   addresses: Array<Address | HasAddress>,
   config?: FetchAccountsConfig,
-): Promise<Account<Member>[]> {
-  const maybeAccounts = await fetchAllMaybeMember(rpc, addresses, config);
+): Promise<Account<Members>[]> {
+  const maybeAccounts = await fetchAllMaybeMembers(rpc, addresses, config);
   assertAccountsExist(maybeAccounts);
   return maybeAccounts;
 }
 
-export async function fetchAllMaybeMember(
+export async function fetchAllMaybeMembers(
   rpc:
     | Parameters<typeof fetchEncodedAccounts>[0]
     | ClientWithRpc<GetMultipleAccountsApi>,
   addresses: Array<Address | HasAddress>,
   config?: FetchAccountsConfig,
-): Promise<MaybeAccount<Member>[]> {
+): Promise<MaybeAccount<Members>[]> {
   const maybeAccounts = await fetchEncodedAccounts(
     "rpc" in rpc ? rpc.rpc : rpc,
     addresses.map((a) => (typeof a === "string" ? a : a.address)),
     config,
   );
-  return maybeAccounts.map((maybeAccount) => decodeMember(maybeAccount));
+  return maybeAccounts.map((maybeAccount) => decodeMembers(maybeAccount));
 }
 
-export function getMemberSize(): number {
-  return 40;
+export function getMembersSize(): number {
+  return 1032;
 }

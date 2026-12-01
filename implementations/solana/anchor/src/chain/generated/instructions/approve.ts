@@ -65,6 +65,8 @@ export type ApproveInstruction<
   TAccountFromCredits extends string | AccountMeta<string> = string,
   TAccountTokenProgram extends string | AccountMeta<string> =
     "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+  TAccountEventAuthority extends string | AccountMeta<string> = string,
+  TAccountProgram extends string | AccountMeta<string> = string,
   TRemainingAccounts extends readonly AccountMeta<string>[] = [],
 > = Instruction<TProgram> &
   InstructionWithData<ReadonlyUint8Array> &
@@ -89,6 +91,12 @@ export type ApproveInstruction<
       TAccountTokenProgram extends string
         ? ReadonlyAccount<TAccountTokenProgram>
         : TAccountTokenProgram,
+      TAccountEventAuthority extends string
+        ? ReadonlyAccount<TAccountEventAuthority>
+        : TAccountEventAuthority,
+      TAccountProgram extends string
+        ? ReadonlyAccount<TAccountProgram>
+        : TAccountProgram,
       ...TRemainingAccounts,
     ]
   >;
@@ -142,6 +150,9 @@ export type ApproveAsyncInput<
   TAccountFromCredits extends InstructionAccountInput = InstructionAccountInput,
   TAccountTokenProgram extends InstructionAccountInput =
     InstructionAccountInput,
+  TAccountEventAuthority extends InstructionAccountInput =
+    InstructionAccountInput,
+  TAccountProgram extends InstructionAccountInput = InstructionAccountInput,
 > = {
   payer: TAccountPayer;
   entry?: TAccountEntry;
@@ -149,6 +160,8 @@ export type ApproveAsyncInput<
   payerCredits?: TAccountPayerCredits;
   fromCredits?: TAccountFromCredits;
   tokenProgram?: TAccountTokenProgram;
+  eventAuthority: TAccountEventAuthority;
+  program: TAccountProgram;
   from: ApproveInstructionDataArgs["from"];
   operation: ApproveInstructionDataArgs["operation"];
 };
@@ -160,6 +173,8 @@ export async function getApproveInstructionAsync<
   TAccountPayerCredits extends InstructionAccountInput,
   TAccountFromCredits extends InstructionAccountInput,
   TAccountTokenProgram extends InstructionAccountInput,
+  TAccountEventAuthority extends InstructionAccountInput,
+  TAccountProgram extends InstructionAccountInput,
   TProgramAddress extends Address = typeof PAYMVC_PROGRAM_ADDRESS,
 >(
   input: ApproveAsyncInput<
@@ -168,7 +183,9 @@ export async function getApproveInstructionAsync<
     TAccountMint,
     TAccountPayerCredits,
     TAccountFromCredits,
-    TAccountTokenProgram
+    TAccountTokenProgram,
+    TAccountEventAuthority,
+    TAccountProgram
   >,
   config?: {
     programAddress?: TProgramAddress | { readonly address: TProgramAddress };
@@ -199,6 +216,14 @@ export async function getApproveInstructionAsync<
     ResolvedInstructionAccountMeta<
       TAccountTokenProgram,
       InstructionAccountInputAddress<TAccountTokenProgram>
+    >,
+    ResolvedInstructionAccountMeta<
+      TAccountEventAuthority,
+      InstructionAccountInputAddress<TAccountEventAuthority>
+    >,
+    ResolvedInstructionAccountMeta<
+      TAccountProgram,
+      InstructionAccountInputAddress<TAccountProgram>
     >
   >
 > {
@@ -229,6 +254,16 @@ export async function getApproveInstructionAsync<
     },
     tokenProgram: {
       value: input.tokenProgram ?? null,
+      isSigner: false,
+      isWritable: false,
+    },
+    eventAuthority: {
+      value: input.eventAuthority ?? null,
+      isSigner: false,
+      isWritable: false,
+    },
+    program: {
+      value: input.program ?? null,
       isSigner: false,
       isWritable: false,
     },
@@ -315,6 +350,8 @@ export async function getApproveInstructionAsync<
       getAccountMeta("payerCredits", accounts.payerCredits),
       getAccountMeta("fromCredits", accounts.fromCredits),
       getAccountMeta("tokenProgram", accounts.tokenProgram),
+      getAccountMeta("eventAuthority", accounts.eventAuthority),
+      getAccountMeta("program", accounts.program),
     ],
     data: getApproveInstructionDataEncoder().encode(
       args as ApproveInstructionDataArgs,
@@ -345,6 +382,14 @@ export async function getApproveInstructionAsync<
     ResolvedInstructionAccountMeta<
       TAccountTokenProgram,
       InstructionAccountInputAddress<TAccountTokenProgram>
+    >,
+    ResolvedInstructionAccountMeta<
+      TAccountEventAuthority,
+      InstructionAccountInputAddress<TAccountEventAuthority>
+    >,
+    ResolvedInstructionAccountMeta<
+      TAccountProgram,
+      InstructionAccountInputAddress<TAccountProgram>
     >
   >);
 }
@@ -358,6 +403,9 @@ export type ApproveInput<
   TAccountFromCredits extends InstructionAccountInput = InstructionAccountInput,
   TAccountTokenProgram extends InstructionAccountInput =
     InstructionAccountInput,
+  TAccountEventAuthority extends InstructionAccountInput =
+    InstructionAccountInput,
+  TAccountProgram extends InstructionAccountInput = InstructionAccountInput,
 > = {
   payer: TAccountPayer;
   entry: TAccountEntry;
@@ -365,6 +413,8 @@ export type ApproveInput<
   payerCredits: TAccountPayerCredits;
   fromCredits: TAccountFromCredits;
   tokenProgram?: TAccountTokenProgram;
+  eventAuthority: TAccountEventAuthority;
+  program: TAccountProgram;
   from: ApproveInstructionDataArgs["from"];
   operation: ApproveInstructionDataArgs["operation"];
 };
@@ -376,6 +426,8 @@ export function getApproveInstruction<
   TAccountPayerCredits extends InstructionAccountInput,
   TAccountFromCredits extends InstructionAccountInput,
   TAccountTokenProgram extends InstructionAccountInput,
+  TAccountEventAuthority extends InstructionAccountInput,
+  TAccountProgram extends InstructionAccountInput,
   TProgramAddress extends Address = typeof PAYMVC_PROGRAM_ADDRESS,
 >(
   input: ApproveInput<
@@ -384,7 +436,9 @@ export function getApproveInstruction<
     TAccountMint,
     TAccountPayerCredits,
     TAccountFromCredits,
-    TAccountTokenProgram
+    TAccountTokenProgram,
+    TAccountEventAuthority,
+    TAccountProgram
   >,
   config?: {
     programAddress?: TProgramAddress | { readonly address: TProgramAddress };
@@ -414,6 +468,14 @@ export function getApproveInstruction<
   ResolvedInstructionAccountMeta<
     TAccountTokenProgram,
     InstructionAccountInputAddress<TAccountTokenProgram>
+  >,
+  ResolvedInstructionAccountMeta<
+    TAccountEventAuthority,
+    InstructionAccountInputAddress<TAccountEventAuthority>
+  >,
+  ResolvedInstructionAccountMeta<
+    TAccountProgram,
+    InstructionAccountInputAddress<TAccountProgram>
   >
 > {
   // Program address.
@@ -446,6 +508,16 @@ export function getApproveInstruction<
       isSigner: false,
       isWritable: false,
     },
+    eventAuthority: {
+      value: input.eventAuthority ?? null,
+      isSigner: false,
+      isWritable: false,
+    },
+    program: {
+      value: input.program ?? null,
+      isSigner: false,
+      isWritable: false,
+    },
   };
   const accounts = originalAccounts as Record<
     keyof typeof originalAccounts,
@@ -469,6 +541,8 @@ export function getApproveInstruction<
       getAccountMeta("payerCredits", accounts.payerCredits),
       getAccountMeta("fromCredits", accounts.fromCredits),
       getAccountMeta("tokenProgram", accounts.tokenProgram),
+      getAccountMeta("eventAuthority", accounts.eventAuthority),
+      getAccountMeta("program", accounts.program),
     ],
     data: getApproveInstructionDataEncoder().encode(
       args as ApproveInstructionDataArgs,
@@ -499,6 +573,14 @@ export function getApproveInstruction<
     ResolvedInstructionAccountMeta<
       TAccountTokenProgram,
       InstructionAccountInputAddress<TAccountTokenProgram>
+    >,
+    ResolvedInstructionAccountMeta<
+      TAccountEventAuthority,
+      InstructionAccountInputAddress<TAccountEventAuthority>
+    >,
+    ResolvedInstructionAccountMeta<
+      TAccountProgram,
+      InstructionAccountInputAddress<TAccountProgram>
     >
   >);
 }
@@ -515,6 +597,8 @@ export type ParsedApproveInstruction<
     payerCredits: TAccountMetas[3];
     fromCredits: TAccountMetas[4];
     tokenProgram: TAccountMetas[5];
+    eventAuthority: TAccountMetas[6];
+    program: TAccountMetas[7];
   };
   data: ApproveInstructionData;
 };
@@ -527,12 +611,12 @@ export function parseApproveInstruction<
     InstructionWithAccounts<TAccountMetas> &
     InstructionWithData<ReadonlyUint8Array>,
 ): ParsedApproveInstruction<TProgram, TAccountMetas> {
-  if (instruction.accounts.length < 6) {
+  if (instruction.accounts.length < 8) {
     throw new SolanaError(
       SOLANA_ERROR__PROGRAM_CLIENTS__INSUFFICIENT_ACCOUNT_METAS,
       {
         actualAccountMetas: instruction.accounts.length,
-        expectedAccountMetas: 6,
+        expectedAccountMetas: 8,
       },
     );
   }
@@ -551,6 +635,8 @@ export function parseApproveInstruction<
       payerCredits: getNextAccount(),
       fromCredits: getNextAccount(),
       tokenProgram: getNextAccount(),
+      eventAuthority: getNextAccount(),
+      program: getNextAccount(),
     },
     data: getApproveInstructionDataDecoder().decode(instruction.data),
   };
