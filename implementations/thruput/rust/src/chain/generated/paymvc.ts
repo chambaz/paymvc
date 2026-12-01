@@ -65,12 +65,13 @@ export namespace paymvc {
 
       export interface Resolved extends __gh_client_contract.DecodedContractEvent<
         "Resolved",
-        { "from": __gh_protocol.ContractAddress },
+        { "from": __gh_protocol.ContractAddress; "to": __gh_protocol.ContractAddress },
         { "operation": __gh_client_contract.FixedBytes<32>; "state": __gh_codegen.paymvc$v0_1$implementation$State }
       > {}
 
       export interface ResolvedFilter {
         "from"?: __gh_client_contract.ContractEventFilterValue<__gh_protocol.ContractAddress>;
+        "to"?: __gh_client_contract.ContractEventFilterValue<__gh_protocol.ContractAddress>;
       }
     }
   }
@@ -366,6 +367,7 @@ export const spec: __gh_client_contract.ContractSpec = {
       signature: __gh_protocol.topic(__gh_protocol_utils.fromHex("1e9141b29b843ee4374c5796ae4745597c34b7475dcb38bfeab999cb06b255fe")),
       topics: [
         { name: __gh_s("from"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
+        { name: __gh_s("to"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
       ],
       fields: [
         { name: __gh_s("operation"), ty: { v: __gh_contract_spec.ContractTypeKind.Array, array: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, len: 32n } } },
@@ -865,6 +867,11 @@ export const paymvc = {
           {
             name: "from",
             type: spec.events[2]!.topics[0]!.ty,
+            representation: "address",
+          },
+          {
+            name: "to",
+            type: spec.events[2]!.topics[1]!.ty,
             representation: "address",
           },
         ],

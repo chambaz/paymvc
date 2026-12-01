@@ -13,3 +13,4 @@ publish = false
 thruput-sdk = { version = "=0.64.0" }
 thruput-erc20-if = { version = "=0.1.79" }
 thruput-erc20-metadata-if = { version = "=0.1.79" }
+thruput-erc20-native-test = { version = "=0.64.0" }
