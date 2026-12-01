@@ -90,10 +90,15 @@ if (!existing.value) {
       .getBlockHeight({ commitment: "finalized" })
       .send();
     if (height > BigInt(saved.lastValidBlockHeight)) {
+      // As in the browser: "not found" proves absence only from a node that has
+      // reached the finalized slot. A lagging node's answer is checked again.
+      const finalized = await client
+        .getSlot({ commitment: "finalized" })
+        .send();
       const final = await client
         .getSignatureStatuses([saved.hash], { searchTransactionHistory: true })
         .send();
-      if (final.value[0]) continue;
+      if (final.value[0] || final.context.slot < finalized) continue;
       rmSync(path);
       throw new Error("Initialization expired. Rerun to sign a new one.");
     }

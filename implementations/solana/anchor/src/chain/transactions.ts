@@ -159,7 +159,9 @@ export async function transact(
   const poll = c.network === "localnet" ? 100 : 2_000;
   const started = Date.now();
   let sentAt = -Infinity;
-  while (Date.now() - started < 90_000) {
+  // A blockhash lives about 150 blocks (60 to 90 s with skipped slots), and
+  // finalization trails by about 13 s, so the wait usually outlasts a proof of expiry.
+  while (Date.now() - started < 120_000) {
     // `undefined` means the read failed; `null` means no transaction was found.
     const landed = settle(await lookup().catch(() => undefined));
     if (landed !== undefined) return landed;
