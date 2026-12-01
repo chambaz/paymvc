@@ -108,13 +108,15 @@ Each transaction reserves gas as scheduling capacity: one base unit per unit of 
 
 Contract storage uses each contract's own balance. The deployment funds each contract with 25 native tokens. Measured deposits, in base units:
 
-| Operation          | PayMVC storage                                     | Credits storage                            |
-| ------------------ | -------------------------------------------------- | ------------------------------------------ |
-| Register           | 24,330                                             | 12,000, the new balance                    |
-| Send or request    | 38,280, plus 12,010 for each account's first entry | 0, or 12,000 for a payer's first allowance |
-| Approve or decline | 0                                                  | 0                                          |
+| Operation | PayMVC storage                                     | Credits storage                              |
+| --------- | -------------------------------------------------- | -------------------------------------------- |
+| Register  | 24,330                                             | 12,000, the new balance                      |
+| Send      | 38,280, plus 12,010 for each account's first entry | 0, or 12,000 for the payer's first allowance |
+| Request   | 38,280, plus 12,010 for each account's first entry | 0                                            |
+| Approve   | 0                                                  | 0, or 12,000 for the payer's first allowance |
+| Decline   | 0                                                  | 0                                            |
 
-So 25 native tokens fund about 6,500 entries between active users, or 10,000 registrations. Futurenet's `getChainConfig` reports the same storage costs as the local node. If a contract cannot fund a write, the node excludes the transaction with `insufficientFunds`. The app then says that storage funding is low, and the maintainer must fund the contract. The app never reports a failed or unknown operation as successful.
+A spent allowance keeps its storage item at zero, so only a payer's first payment pays its deposit. So 25 native tokens fund about 6,500 entries between active users, or 10,000 registrations. Futurenet's `getChainConfig` reports the same storage costs as the local node. If a contract cannot fund a write, the node excludes the transaction with `insufficientFunds`. The app then says that storage funding is low, and the maintainer must fund the contract. The app never reports a failed or unknown operation as successful.
 
 ## 5. Confirmation and recovery
 
@@ -122,7 +124,7 @@ The general policy is in [transaction recovery](../../../docs/recovery.md).
 
 - Signed bytes and their hash are saved before broadcast. If the save fails, nothing is broadcast.
 - Confirmation needs a successful committed receipt and the expected entry: participants, amount, kind, and state. The session records the receipt's block, and later reads wait for that state height. A receipt is not a claim of irreversible finality.
-- The node never retries a transaction by itself. While the client waits, and when it rechecks, it sends the same bytes again when the status permits another attempt: `retry` (for example, a block excluded it after a lock conflict), `unknown` (the node may never have received them), or `dropped` for insufficient native tokens (funding can fix it). Another `dropped` cause means the transaction must change, so it is not resent. While waiting, the client resends at most once every two seconds. The same bytes can land at most once.
+- The node never retries a transaction by itself. While the client waits, it sends the same bytes again when the scheduler permits another attempt, as the [transaction status guide](https://www.thruput.network/docs/typescript/transaction-status/#resubmission-and-replacement) describes: after `retry` (for example, a block excluded it after a lock conflict), and after `dropped` for insufficient native tokens, which funding can fix. Resends back off from one second, doubling each time, and stop at expiry, which the scheduler reports as another `dropped` cause. A recheck also sends the bytes once when the node reports `unknown`, because it may never have received them. Any other `dropped` cause means the transaction must change, so it is not resent. The same bytes can land at most once.
 - A timeout, an advisory failure, a failed lookup, or a missing receipt stays unknown. A known commitment is kept even when its receipt is unavailable.
 - Transactions expire 200 blocks after preparation. After expiry, a state read at or after the chain tip decides, because any inclusion was at or before the expiry height. If `entry(from, operation)` (or `registered`) shows the expected effect, the saved transaction is confirmed, even when the node no longer has its receipt. If it shows that the operation did not happen, the saved transaction is deleted, and the user must retry explicitly. This holds even for a known commitment whose receipt is gone: it cannot have succeeded. A failed receipt also allows a new attempt.
 - Thruput finalizes blocks with the Stellar Consensus Protocol. Under its quorum assumptions, a committed block is final, and no competing block replaces it, so there is no confirmation count and no reorganization. Futurenet can reset, which removes the whole chain; see below.

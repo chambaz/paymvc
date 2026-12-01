@@ -1,8 +1,16 @@
 import { test, expect, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { readFileSync } from "node:fs";
+import { hashFromBase58 } from "@thruputchain/client";
 import { parseDeployment, deploymentKey } from "../../src/chain/config";
-import { payments, readDashboard } from "../../src/chain/payments";
+import {
+  ALLOWANCE_GAS,
+  CALL_GAS,
+  payments,
+  readDashboard,
+  verifyDeployment,
+} from "../../src/chain/payments";
+import { WALLET_GAS } from "../../src/chain/transactions";
 import {
   loadSession,
   accountFor,
@@ -439,6 +447,14 @@ test.describe("local failure paths", () => {
     test.setTimeout(180_000);
     const wallets = [];
     for (let i = 0; i < 4; i++) wallets.push(await fundedWallet());
+    // Count every send, to show that excluded transactions were sent again.
+    const client = await verifyDeployment(c);
+    const original = client.sendTransaction.bind(client);
+    let sends = 0;
+    client.sendTransaction = (...args) => {
+      sends++;
+      return original(...args);
+    };
     await Promise.all(wallets.map((wallet) => wallet.app.setup()));
     const [recipient, ...payers] = wallets;
     const labels = await Promise.all(
@@ -460,6 +476,64 @@ test.describe("local failure paths", () => {
     const dashboard = await readDashboard(c, recipient!.s);
     expect(dashboard.balance).toBe(103n);
     expect(dashboard.count).toBe(3n);
+    client.sendTransaction = original;
+    // Seven transactions, and at least one was excluded and sent again.
+    expect(sends).toBeGreaterThan(wallets.length + payers.length);
+  });
+
+  // The gas budgets keep headroom over measured use. This guards the largest
+  // paths: a registration into a non-empty directory, a payer's first send
+  // (first allowance, both accounts' first history entries), and a payer's
+  // first approval (its first allowance).
+  test("worst-case transactions stay well inside their gas budgets", async () => {
+    const client = await verifyDeployment(c);
+    const [payer, requester] = [await fundedWallet(), await fundedWallet()];
+    await payer.app.setup();
+    await requester.app.setup();
+    const send = operationId();
+    await payer.app.execute({
+      action: "send",
+      recipient: requester.address,
+      amount: "1",
+      id: "",
+      operation: send,
+    });
+    const request = operationId();
+    await payer.app.execute({
+      action: "request",
+      recipient: requester.address,
+      amount: "1",
+      id: "",
+      operation: request,
+    });
+    await requester.app.execute({
+      action: "approve",
+      recipient: payer.address,
+      amount: "1",
+      id: `${payer.address}:${request}`,
+      operation: request,
+    });
+    const gasUsed = async (s: Session, label: string) =>
+      (await client.getTransactionReceipt({
+        transactionHash: hashFromBase58(s.journal[label]!.hash),
+      }))!.gasUsed;
+    const checks = [
+      [payer.s, "registration", [CALL_GAS]],
+      [payer.s, `${send}:send`, [ALLOWANCE_GAS, CALL_GAS]],
+      [payer.s, `${request}:request`, [CALL_GAS]],
+      [requester.s, `${request}:approve`, [ALLOWANCE_GAS, CALL_GAS]],
+    ] as const;
+    for (const [s, label, calls] of checks) {
+      const used = await gasUsed(s, label);
+      const budgets = calls.map(BigInt);
+      const root = budgets.reduce((sum, gas) => sum + gas, BigInt(WALLET_GAS));
+      // The whole transaction fits in its smallest call budget, so every call
+      // within it fits its own, and it uses at most half of the root budget.
+      expect(used, label).toBeLessThan(
+        budgets.reduce((a, b) => (a < b ? a : b)),
+      );
+      expect(used * 2n, label).toBeLessThan(root);
+    }
   });
 
   test("storage failure stops before a wallet is funded", async ({ page }) => {

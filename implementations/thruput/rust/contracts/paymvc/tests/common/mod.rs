@@ -269,9 +269,13 @@ pub fn same_block_payments_conflict_only_per_account(
     // The same request, sent again in the next block.
     a.run(&outsider(), |a| a.app().request(&bob(), 3, &OP));
     a.next_block();
+    // Direct token transfers to one account in one block both land.
+    a.run(&alice(), |a| a.credits().transfer(&dave(), 1));
+    a.run(&carol(), |a| a.credits().transfer(&dave(), 1));
+    a.next_block();
     a.run(&bob(), |a| {
         assert_eq!(a.credits().get_balance(), 101);
-        assert_eq!(a.credits().get_balance_of(&dave()), 102);
+        assert_eq!(a.credits().get_balance_of(&dave()), 104);
         assert_eq!(a.app().activity_count(&bob()), 2);
         assert_eq!(a.app().activity_count(&dave()), 1);
     });

@@ -12,6 +12,7 @@
  */
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { rmSync } from "node:fs";
+import { connect } from "node:net";
 import { createInterface } from "node:readline";
 import { toBase58 } from "@thruputchain/client";
 import { cliConfig, ensureKey, LOCAL_RPC_URL } from "./cli";
@@ -46,6 +47,18 @@ function stop() {
 process.on("SIGINT", stop);
 process.on("SIGTERM", stop);
 
+/** True when something already listens on `port`, such as another `npm run local`. */
+function listening(port: number) {
+  return new Promise<boolean>((resolve) => {
+    const socket = connect(port, "127.0.0.1");
+    socket.once("connect", () => {
+      socket.destroy();
+      resolve(true);
+    });
+    socket.once("error", () => resolve(false));
+  });
+}
+
 function runStep(command: string, args: string[], failure: string) {
   const result = spawnSync(command, args, {
     stdio: "inherit",
@@ -57,6 +70,12 @@ function runStep(command: string, args: string[], failure: string) {
 try {
   runStep("npm", ["run", "contracts:build"], "Contract build failed.");
   ensureKey(keyName, env);
+  const nodePort = Number(new URL(LOCAL_RPC_URL).port);
+  // Never remove the state of a node that is still running.
+  if (await listening(nodePort))
+    throw new Error(
+      `Port ${nodePort} is in use. Stop the other local node, then run again.`,
+    );
   rmSync(dataDir, { recursive: true, force: true });
 
   const node = start(
@@ -64,7 +83,7 @@ try {
     [
       "node",
       "--port",
-      new URL(LOCAL_RPC_URL).port,
+      String(nodePort),
       "--data-dir",
       dataDir,
       "--key",

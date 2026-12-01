@@ -27,11 +27,11 @@ import { signerFor, type Session } from "./session";
  * Gas for the wallet's own work. The root gas limit adds the calls' gas to it.
  * A whole decline, wallet included, used 49k on hog-devnode 0.1.37.
  */
-const WALLET_GAS = gasAmount(250_000n);
+export const WALLET_GAS = gasAmount(250_000n);
 /** A signed transaction can be included for this many blocks after preparation. */
 const EXPIRY_BLOCKS = 200n;
-/** The least time between two sends of the same signed bytes. */
-const RESEND_INTERVAL_MS = 2_000;
+/** The first wait before the same signed bytes are sent again; each resend doubles it. */
+const RESEND_BACKOFF_MS = 1_000;
 /** `SchedulerErrorCode`: the sender's free native tokens do not cover the gas limit. */
 const INSUFFICIENT_NATIVE_TOKENS = 4;
 
@@ -70,30 +70,28 @@ export class ExpiredTransaction extends Error {
 export type Progress = (message: string) => void;
 
 /**
- * Whether the same signed bytes may be sent again. The node never retries a
- * transaction by itself. `retry` permits another attempt, and `unknown` means
- * the node may never have received the bytes. A `dropped` transaction must
- * change, except when the sender lacked native tokens: after funding, the
- * same bytes can land.
+ * Whether the scheduler permits sending the same signed bytes again. The node
+ * never retries a transaction by itself. `retry` permits another attempt. A
+ * `dropped` transaction must change, except when the sender lacked native
+ * tokens: after funding, the same bytes can land. An expired transaction is
+ * `dropped` for another reason, so resends stop at expiry.
  */
 export function resendable(status: TransactionStatus) {
   if (isUnsupportedRpcValue(status)) return false;
-  switch (status.status) {
-    case "retry":
-    case "unknown":
-      return true;
-    case "dropped":
-      return (
-        status.error.source === "scheduler" &&
-        status.error.code === INSUFFICIENT_NATIVE_TOKENS
-      );
-    default:
-      return false;
-  }
+  if (status.status === "retry") return true;
+  return (
+    status.status === "dropped" &&
+    status.error.source === "scheduler" &&
+    status.error.code === INSUFFICIENT_NATIVE_TOKENS
+  );
 }
 
-/** Whether an excluded attempt failed because a contract could not fund its storage. */
-function storageFundingFailed(status: TransactionStatus) {
+/**
+ * Whether an excluded attempt failed because PayMVC or its credits token could
+ * not fund new storage. Other addresses, such as a wallet's own balance item,
+ * are not the app's funding.
+ */
+function storageFundingFailed(c: Deployment, status: TransactionStatus) {
   if (isUnsupportedRpcValue(status)) return false;
   const failure =
     status.status === "recentFailure"
@@ -106,7 +104,8 @@ function storageFundingFailed(status: TransactionStatus) {
     cause !== undefined &&
     !isUnsupportedRpcValue(cause) &&
     cause.kind === "dbConflict" &&
-    cause.conflict.code === "insufficientFunds"
+    cause.conflict.code === "insufficientFunds" &&
+    [c.address, c.credits].includes(toBase58(cause.conflict.address))
   );
 }
 
@@ -114,9 +113,10 @@ function storageFundingFailed(status: TransactionStatus) {
  * Sign, save, broadcast, and confirm one transaction for `label`. The
  * wallet runs `calls` in order as one atomic batch.
  *
- * Only these signed bytes are ever sent for `label`. While they are valid, they
- * are sent again whenever the node reports that another attempt may land: a
- * block can exclude a transaction, and the node never retries it by itself.
+ * Only these signed bytes are ever sent for `label`. A block can exclude a
+ * transaction, and the node never retries it by itself. So while the bytes are
+ * valid, they are sent again, with backoff, when the scheduler permits another
+ * attempt. A recheck also sends them once when the node does not know them.
  * The same bytes land at most once.
  *
  * A saved transaction is always reconciled first. Its record is deleted only
@@ -138,6 +138,7 @@ export async function transact(
   let record = s.journal[label];
   if (record?.confirmed) return;
   const network = hashFromBase58(c.networkHash);
+  let fundingFailed = false;
 
   const finish = (receipt: TransactionReceipt) => {
     record!.blockHeight = receipt.blockHeight.toString();
@@ -173,6 +174,7 @@ export async function transact(
       const receipt = await client.getTransactionReceipt({ transactionHash });
       if (receipt) return finish(receipt);
       const status = await client.getTransactionStatus({ transactionHash });
+      fundingFailed = storageFundingFailed(c, status);
       if (!isUnsupportedRpcValue(status) && status.status === "committed") {
         record.blockHeight = status.blockHeight.toString();
         persist();
@@ -199,7 +201,13 @@ export async function transact(
         persist();
         throw new ExpiredTransaction();
       }
-      if (resendable(status)) await send();
+      // The node may never have received the bytes (`unknown`), so a recheck
+      // sends them once. A failed send proves nothing; the wait still observes.
+      if (
+        resendable(status) ||
+        (!isUnsupportedRpcValue(status) && status.status === "unknown")
+      )
+        await send().catch(() => {});
     } catch (error) {
       if (
         error instanceof ExpiredTransaction ||
@@ -240,8 +248,8 @@ export async function transact(
   }
 
   progress("Waiting for confirmation");
-  let lastSend = performance.now();
-  let fundingFailed = false;
+  let nextSend = performance.now() + RESEND_BACKOFF_MS;
+  let backoff = RESEND_BACKOFF_MS;
   let receipt: TransactionReceipt;
   try {
     receipt = await client.waitForTransactionReceipt(
@@ -256,16 +264,13 @@ export async function transact(
               blockHeight: BigInt(record.blockHeight),
             }
           : undefined,
-        // The wait only observes. Send the same bytes again when the node
-        // reports that another attempt may land, at most once per interval.
+        // The wait only observes. Send the same bytes again when the scheduler
+        // permits another attempt, with a doubling backoff.
         onStatus(status) {
-          fundingFailed ||= storageFundingFailed(status);
-          if (
-            !resendable(status) ||
-            performance.now() - lastSend < RESEND_INTERVAL_MS
-          )
-            return;
-          lastSend = performance.now();
+          fundingFailed ||= storageFundingFailed(c, status);
+          if (!resendable(status) || performance.now() < nextSend) return;
+          backoff *= 2;
+          nextSend = performance.now() + backoff;
           // A failed resend proves nothing; observation continues.
           send().catch(() => {});
         },

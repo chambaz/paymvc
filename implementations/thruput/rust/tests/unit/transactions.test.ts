@@ -272,12 +272,30 @@ it("resends the same bytes when a block excludes the transaction during the wait
   expect(second).toEqual(first);
 });
 
-it("resends at most once per interval", async () => {
+it("backs off between resends", async () => {
   const retry = { status: "retry", error: { source: "executor", code: 0 } };
-  observe([retry, retry, retry, retry], 1_000);
+  observe(Array(8).fill(retry), 1_000);
   await expect(run()).rejects.toBeInstanceOf(UnknownOutcome);
-  // 4 seconds pass, so the 2-second interval allows two resends.
-  expect(client.sendTransaction).toHaveBeenCalledTimes(3);
+  // Over 8 seconds, resends wait 1, 2, then 4 seconds: at 1, 3, and 7 seconds.
+  expect(client.sendTransaction).toHaveBeenCalledTimes(4);
+});
+
+it("never resends during the wait while the node only lacks a status", async () => {
+  observe([{ status: "unknown" }, { status: "unknown" }]);
+  await expect(run()).rejects.toBeInstanceOf(UnknownOutcome);
+  expect(client.sendTransaction).toHaveBeenCalledOnce();
+});
+
+it("observes the transaction even when a recheck cannot send it again", async () => {
+  await expect(run()).rejects.toBeInstanceOf(UnknownOutcome);
+  client.getTransactionStatus.mockResolvedValue({
+    status: "retry",
+    error: { source: "executor", code: 0 },
+  });
+  client.sendTransaction.mockRejectedValue(new Error("RPC refused"));
+  client.waitForTransactionReceipt.mockResolvedValue(receipt("return"));
+  await run();
+  expect(saved()!.confirmed).toBe(true);
 });
 
 it("never resends a transaction that the scheduler dropped for good", async () => {
@@ -311,7 +329,7 @@ it("says when contract storage funding keeps the transaction out", async () => {
         cause: {
           kind: "dbConflict",
           conflict: {
-            address: config.address,
+            address: addressFromBase58(config.address),
             code: "insufficientFunds",
             key: new Uint8Array(),
           },
@@ -321,6 +339,30 @@ it("says when contract storage funding keeps the transaction out", async () => {
   ]);
   await expect(run()).rejects.toBeInstanceOf(StorageFundingLow);
   expect(saved()).toBeDefined();
+});
+
+it("does not blame the app's funding for another address's storage", async () => {
+  observe([
+    {
+      status: "retry",
+      error: { source: "executor", code: 0 },
+      recentFailure: {
+        attemptBlockHeight: 101n,
+        cause: {
+          kind: "dbConflict",
+          conflict: {
+            // A wallet's own balance item, not PayMVC or its credits token.
+            address: new Uint8Array(32).fill(9),
+            code: "insufficientFunds",
+            key: new Uint8Array(),
+          },
+        },
+      },
+    },
+  ]);
+  const error = await run().catch((caught: unknown) => caught);
+  expect(error).toBeInstanceOf(UnknownOutcome);
+  expect(error).not.toBeInstanceOf(StorageFundingLow);
 });
 
 it("treats a node that admits other bytes as an unavailable broadcast", async () => {

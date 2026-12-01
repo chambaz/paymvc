@@ -401,6 +401,25 @@ describe("payments", () => {
     expect(transact).not.toHaveBeenCalled();
   });
 
+  it("approves only the amount that the request holds on chain", async () => {
+    entryView(chainEntry(peer, accountFor(session).address, 1n, 0n));
+    const respond = (action: "approve" | "decline", amount: string) =>
+      execute({
+        action,
+        recipient: peer,
+        amount,
+        id: entryId(peer, operationId()),
+        operation: operationId(),
+      });
+    await expect(respond("approve", "6")).rejects.toThrow(
+      "does not match the chain",
+    );
+    expect(transact).not.toHaveBeenCalled();
+    // A decline moves nothing, so its amount is not checked.
+    await respond("decline", "6").catch(() => {});
+    expect(transact).toHaveBeenCalledOnce();
+  });
+
   it("reconciles a saved response without the checks before signing", async () => {
     const operation = operationId();
     session.journal[`${operation}:approve`] = {} as never;
