@@ -3,8 +3,8 @@ import AxeBuilder from "@axe-core/playwright";
 import { readFile } from "node:fs/promises";
 import { address, lamports } from "@solana/kit";
 import { deploymentKey, parseDeployment, rpc } from "../../src/chain/config";
-import { newSession } from "../../src/chain/session";
-import { payments, entryAddress } from "../../src/chain/payments";
+import { newSession, operationId } from "../../src/chain/session";
+import { payments, entryAddress, readAccount } from "../../src/chain/payments";
 import { canonicalScenario } from "../conformance/scenario";
 import {
   browserScenario,
@@ -143,8 +143,8 @@ test("rejected registration retries identical saved bytes", async ({
 test("lost payment confirmation rechecks without paying twice", async ({
   page,
 }) => {
-  // Failed status reads keep the client waiting for its full 90 s limit.
-  test.setTimeout(240_000);
+  // Failed status reads keep the client waiting for its full 120 s limit.
+  test.setTimeout(300_000);
   const recipient = await contact();
   await start(page);
   let broadcast = false;
@@ -164,7 +164,7 @@ test("lost payment confirmation rechecks without paying twice", async ({
   await page.getByRole("button", { name: "Send credits", exact: true }).click();
   await expect(page.getByRole("dialog").getByRole("alert")).toContainText(
     "Outcome unknown",
-    { timeout: 120_000 },
+    { timeout: 150_000 },
   );
   await page.keyboard.press("Escape");
   await page.unrouteAll({ behavior: "wait" });
@@ -252,6 +252,40 @@ test("light and dark address-only UI is accessible and fits the viewport", async
       ),
     ).toBe(true);
   }
+});
+
+// Registrations and payments prepared from the same counts use the same pages, so
+// none fails. Writes to one account take turns on its write lock: the validator
+// queues them instead of rejecting them.
+test("concurrent registrations and payments to one account all land", async () => {
+  test.setTimeout(180_000);
+  const sessions = await Promise.all(
+    Array.from({ length: 4 }, () => newSession(c)),
+  );
+  await Promise.all(sessions.map((s) => fund(s.key.address)));
+  const app = (s: (typeof sessions)[number]) =>
+    payments(
+      c,
+      s,
+      () => {},
+      () => {},
+    );
+  await Promise.all(sessions.map((s) => app(s).setup()));
+  const [recipient, ...payers] = sessions;
+  await Promise.all(
+    payers.map((s) =>
+      app(s).execute({
+        action: "send",
+        recipient: recipient!.key.address,
+        amount: "1",
+        id: "",
+        operation: operationId(),
+      }),
+    ),
+  );
+  const account = await readAccount(c, address(recipient!.key.address));
+  expect(account.balance).toBe(103n);
+  expect(account.count).toBe(3n);
 });
 
 test("storage failure stops before funding", async ({ page }) => {
