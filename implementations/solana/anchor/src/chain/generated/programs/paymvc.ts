@@ -90,7 +90,7 @@ import {
 } from "../pdas";
 
 export const PAYMVC_PROGRAM_ADDRESS =
-  "2LqK3mU8MZ1Hc3nBHqwhpFvH44bqbJJ9YQyEJLH6mywa" as Address<"2LqK3mU8MZ1Hc3nBHqwhpFvH44bqbJJ9YQyEJLH6mywa">;
+  "FxLTNK3x1GRgMByntrM5PRaWznWMttTrAibB4cGq6Hqy" as Address<"FxLTNK3x1GRgMByntrM5PRaWznWMttTrAibB4cGq6Hqy">;
 
 export const PaymvcAccount = {
   0: "Activity",
@@ -328,7 +328,7 @@ export function identifyPaymvcInstruction(
 }
 
 export type ParsedPaymvcInstruction<
-  TProgram extends string = "2LqK3mU8MZ1Hc3nBHqwhpFvH44bqbJJ9YQyEJLH6mywa",
+  TProgram extends string = "FxLTNK3x1GRgMByntrM5PRaWznWMttTrAibB4cGq6Hqy",
 > =
   | ({
       instructionType: typeof PaymvcInstruction.Approve;

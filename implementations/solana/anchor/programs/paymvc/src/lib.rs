@@ -16,7 +16,7 @@ solana_security_txt::security_txt! {
     source_code: "https://github.com/chambaz/paymvc"
 }
 
-declare_id!("2LqK3mU8MZ1Hc3nBHqwhpFvH44bqbJJ9YQyEJLH6mywa");
+declare_id!("FxLTNK3x1GRgMByntrM5PRaWznWMttTrAibB4cGq6Hqy");
 
 #[program]
 pub mod paymvc {
