@@ -2,9 +2,9 @@
   "network": "testnet",
   "rpcUrl": "https://fullnode.testnet.sui.io:443",
   "chainIdentifier": "69WiPg3DAQiwdxfncX6wYQ2siKwAe6L9BZthQea3JNMD",
-  "package": "0x78391ba665617cce30515d9071a81dae383e77182027cbaa0e6620b4763fa158",
-  "app": "0x63b3a9736f9f40c4a536ca7c3e7709587e0706621e6a9b5df91747cd07c37afa",
-  "packageDigest": "HUgxdxL3wWoj6MoedjqWA7twEMpDGnnpfgeBPz6RQb49",
-  "immutableDigest": "G5hGgoppHHebCjGfdE44fKmtSHjKF5Mk9jxB9knovj8M",
+  "package": "0xeb82146eac23b0d82d2bcb1f7267c28de3720d1b9c9cdc4d493005c7f6cd42ac",
+  "app": "0xf31b249505311236cb33c7637309f4e777589a229e533ae8877ff1812b50a425",
+  "packageDigest": "Cd5ooL7nnmiKPrmTZzJ5ViCQxaAurvEEfCpMPbA45JPc",
+  "immutableDigest": "4CC7UGcuFp2i2Jj7qXiM6yM6W9E8rRGRsHNY5m6fckxg",
   "faucetUrl": "https://faucet.sui.io/"
 }
