@@ -402,6 +402,59 @@ fun events_describe_each_change() {
     request(&mut s, A, B, 1, 20);
     assert!(event::events_by_type<Created>() == vector[paymvc::new_created(A, B, op(1), 20, true)]);
     decline(&mut s, B, A, 1);
-    assert!(event::events_by_type<Resolved>() == vector[paymvc::new_resolved(A, op(1), false)]);
+    assert!(event::events_by_type<Resolved>() == vector[paymvc::new_resolved(A, B, op(1), 20, false)]);
+    request(&mut s, A, B, 2, 7);
+    approve(&mut s, B, A, 2, 7);
+    assert!(event::events_by_type<Resolved>() == vector[paymvc::new_resolved(A, B, op(2), 7, true)]);
     s.end();
+}
+
+#[test, expected_failure(abort_code = paymvc::E_INVALID_AMOUNT)]
+fun approval_rejects_a_smaller_coin() {
+    let mut s = setup();
+    request(&mut s, A, B, 1, 20);
+    approve(&mut s, B, A, 1, 19);
+    s.end();
+}
+
+/// An approval without enough credits cannot build its coin: the withdrawal from
+/// the address balance aborts, so the whole transaction aborts and the request
+/// stays Pending.
+#[test, expected_failure]
+fun approval_without_enough_credits_aborts() {
+    let mut s = setup();
+    request(&mut s, A, B, 1, 101);
+    approve(&mut s, B, A, 1, 101);
+    s.end();
+}
+
+#[test, expected_failure(abort_code = paymvc::E_UNAUTHORIZED)]
+fun requester_cannot_decline() {
+    let mut s = setup();
+    request(&mut s, A, B, 1, 5);
+    decline(&mut s, A, A, 1);
+    s.end();
+}
+
+#[test, expected_failure(abort_code = paymvc::E_NOT_REGISTERED)]
+fun send_to_an_unregistered_recipient_rejected() {
+    let mut s = setup();
+    send(&mut s, A, C, 1, 5);
+    s.end();
+}
+
+#[test, expected_failure(abort_code = paymvc::E_INVALID_PAGE)]
+fun oversized_activity_page_rejected() {
+    let mut s = setup();
+    let app = s.take_shared<App<CREDITS>>();
+    app.activity(A, 0, 51);
+    abort 0
+}
+
+#[test, expected_failure(abort_code = paymvc::E_INVALID_PAGE)]
+fun empty_directory_page_rejected() {
+    let mut s = setup();
+    let app = s.take_shared<App<CREDITS>>();
+    app.profiles(0, 0);
+    abort 0
 }

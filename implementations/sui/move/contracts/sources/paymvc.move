@@ -65,8 +65,8 @@ public struct Registered has copy, drop { account: address }
 /// A transfer or request was created. `to` is the recipient or the intended payer.
 public struct Created has copy, drop { from: address, to: address, operation: vector<u8>, amount: u64, kind: Kind }
 
-/// A request was paid or declined.
-public struct Resolved has copy, drop { from: address, operation: vector<u8>, state: State }
+/// A request was paid or declined. `to` is the payer who resolved it.
+public struct Resolved has copy, drop { from: address, to: address, operation: vector<u8>, amount: u64, state: State }
 
 public(package) fun create<T>(treasury: TreasuryCap<T>, ctx: &mut TxContext) {
     transfer::share_object(App {
@@ -109,14 +109,17 @@ public fun approve<T>(app: &mut App<T>, from: address, operation: vector<u8>, pa
     let entry = pending(app, from, operation, ctx);
     assert!(payment.value() == entry.amount, E_INVALID_AMOUNT);
     entry.state = State::Paid;
+    let (to, amount) = (entry.to, entry.amount);
     coin::send_funds(payment, from);
-    event::emit(Resolved { from, operation, state: State::Paid });
+    event::emit(Resolved { from, to, operation, amount, state: State::Paid });
 }
 
 /// Refuse the pending request `(from, operation)`. No funds move.
 public fun decline<T>(app: &mut App<T>, from: address, operation: vector<u8>, ctx: &mut TxContext) {
-    pending(app, from, operation, ctx).state = State::Declined;
-    event::emit(Resolved { from, operation, state: State::Declined });
+    let entry = pending(app, from, operation, ctx);
+    entry.state = State::Declined;
+    let (to, amount) = (entry.to, entry.amount);
+    event::emit(Resolved { from, to, operation, amount, state: State::Declined });
 }
 
 fun record<T>(app: &mut App<T>, entry: Entry) {
@@ -210,7 +213,7 @@ public fun new_created(from: address, to: address, operation: vector<u8>, amount
 }
 
 #[test_only]
-public fun new_resolved(from: address, operation: vector<u8>, paid: bool): Resolved {
+public fun new_resolved(from: address, to: address, operation: vector<u8>, amount: u64, paid: bool): Resolved {
     let state = if (paid) State::Paid else State::Declined;
-    Resolved { from, operation, state }
+    Resolved { from, to, operation, amount, state }
 }
