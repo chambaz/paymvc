@@ -16,8 +16,8 @@
     "deploy": "npm run deploy"
   },
   "funding": "Friendbot funds your single wallet. XLM pays account reserves, execution, and storage rent.",
-  "history": "Persistent entries keyed by (from, operation) and per-account activity indexes read with an absolute cursor. External SEP-41 transfers change token balances without adding app activity.",
-  "confirmation": "Successful closed-ledger transaction plus verified application state. Expiry requires closed-ledger time and complete retained transaction history.",
+  "history": "Persistent entries keyed by (from, operation), a persistent directory counter, and per-account activity indexes read with an absolute cursor. External SEP-41 transfers change token balances without adding app activity.",
+  "confirmation": "Successful closed-ledger transaction plus verified application state, under SCP consensus finality. Expiry requires closed-ledger time past the 180-second deadline, plus RPC history that covers the preparation ledger or a later state read that shows no effect. A transaction that fails on chain is explained from its diagnostic events when the RPC returns them, including a write outside its simulated footprint.",
   "toolchains": {
     "rust": "1.96.0",
     "soroban-sdk": "29.0.1",

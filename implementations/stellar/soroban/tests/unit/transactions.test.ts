@@ -3,8 +3,10 @@ import {
   Account,
   Networks,
   Operation,
+  SorobanDataBuilder,
   StrKey,
   TransactionBuilder,
+  xdr,
 } from "@stellar/stellar-sdk";
 import { Buffer } from "buffer";
 import { newSession, signerFor, type Session } from "../../src/chain/session";
@@ -12,15 +14,27 @@ import {
   BroadcastUnavailable,
   ExpiredTransaction,
   RejectedTransaction,
+  RevertedTransaction,
   transact,
   UnknownOutcome,
 } from "../../src/chain/transactions";
 import type { Deployment } from "../../src/chain/config";
 
-const mocks = vi.hoisted(() => ({ get: vi.fn(), send: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  get: vi.fn(),
+  send: vi.fn(),
+  simulate: vi.fn(),
+}));
 vi.mock("../../src/chain/config", async (original) => ({
   ...(await original<typeof import("../../src/chain/config")>()),
-  server: () => ({ getTransaction: mocks.get, sendTransaction: mocks.send }),
+  server: () => ({
+    getTransaction: mocks.get,
+    sendTransaction: mocks.send,
+    simulateTransaction: mocks.simulate,
+    getLatestLedger: async () => ({ sequence: 10, closeTime: "100" }),
+    getAccount: async (id: string) => new Account(id, "1"),
+    getFeeStats: async () => ({ sorobanInclusionFee: { p90: "100" } }),
+  }),
 }));
 const c: Deployment = {
   network: "localnet",
@@ -174,4 +188,97 @@ it("reports a busy RPC for TRY_AGAIN_LATER", async () => {
   expect(error).toBeInstanceOf(BroadcastUnavailable);
   expect(error).not.toBeInstanceOf(RejectedTransaction);
   expect(s.journal.test).toBeDefined();
+});
+
+/** A diagnostic event from a real registration that lost a race on a local network. */
+const outsideFootprint = xdr.DiagnosticEvent.fromXdr(
+  Buffer.from(
+    "AAAAAAAAAAAAAAABpx6zSkxayznTp0l7sghygxqrSVW6vfVJ9b8LxC3v1qYAAAACAAAAAAAAAAIAAAAPAAAABWVycm9yAAAAAAAAAgAAAAMAAAAFAAAAEAAAAAEAAAADAAAADgAAADt0cnlpbmcgdG8gYWNjZXNzIGNvbnRyYWN0IGRhdGEga2V5IG91dHNpZGUgb2YgdGhlIGZvb3RwcmludAAAAAASAAAAAaces0pMWss506dJe7IIcoMaq0lVur31SfW/C8Qt79amAAAAEAAAAAEAAAACAAAADwAAAAZNZW1iZXIAAAAAAAUAAAAAAAAABA==",
+    "base64",
+  ),
+);
+/** A diagnostic `error` event that carries `error`. */
+const errorEvent = (error: xdr.ScError) =>
+  new xdr.DiagnosticEvent({
+    inSuccessfulContractCall: false,
+    event: new xdr.ContractEvent({
+      ext: xdr.ExtensionPoint.v0(),
+      contractId: null,
+      type: xdr.ContractEventType.diagnostic,
+      body: xdr.ContractEventBody.v0(
+        new xdr.ContractEventV0({
+          topics: [xdr.ScVal.scvSymbol("error"), xdr.ScVal.scvError(error)],
+          data: xdr.ScVal.scvVoid(),
+        }),
+      ),
+    }),
+  });
+const failed = (diagnosticEventsXdr?: xdr.DiagnosticEvent[]) => ({
+  status: "FAILED",
+  latestLedgerCloseTime: 100,
+  oldestLedger: 1,
+  diagnosticEventsXdr,
+});
+it("explains a failure from a write outside the simulated footprint", async () => {
+  mocks.get.mockResolvedValue(failed([outsideFootprint]));
+  const error = await run().catch((error: unknown) => error);
+  expect(error).toBeInstanceOf(RevertedTransaction);
+  expect((error as Error).message).toContain(
+    "Another transaction changed the same data first",
+  );
+  expect(s.journal.test).toBeUndefined();
+});
+it("names the contract error of a failed transaction", async () => {
+  mocks.get.mockResolvedValue(failed([errorEvent(xdr.ScError.sceContract(9))]));
+  await expect(run()).rejects.toThrow("already been resolved");
+});
+it("keeps the general message when the RPC returns no diagnostics", async () => {
+  mocks.get.mockResolvedValue(failed());
+  await expect(run()).rejects.toThrow(
+    "The transaction failed on chain, and nothing changed. Retry.",
+  );
+});
+it("keeps the general message for another storage limit", async () => {
+  mocks.get.mockResolvedValue(
+    failed([
+      errorEvent(xdr.ScError.sceStorage(xdr.ScErrorCode.scecExceededLimit)),
+    ]),
+  );
+  await expect(run()).rejects.toThrow(
+    "The transaction failed on chain, and nothing changed. Retry.",
+  );
+});
+it("waits for a duplicate submission to land", async () => {
+  mocks.get
+    .mockResolvedValueOnce(missing)
+    .mockResolvedValue({ status: "SUCCESS" });
+  mocks.send.mockResolvedValue({ status: "DUPLICATE" });
+  await run();
+  expect(s.journal.test!.confirmed).toBe(true);
+});
+it("signs nothing when archived data needs a separate restore", async () => {
+  delete s.journal.test;
+  const data = new SorobanDataBuilder().build();
+  mocks.simulate.mockResolvedValue({
+    id: "1",
+    latestLedger: 10,
+    events: [],
+    _parsed: true,
+    transactionData: new SorobanDataBuilder(),
+    minResourceFee: "1",
+    result: { auth: [], retval: xdr.ScVal.scvVoid() },
+    restorePreamble: { minResourceFee: "1", transactionData: data },
+  });
+  await expect(
+    transact(
+      c,
+      s,
+      () => {},
+      () => {},
+      "test",
+      async () => [Operation.manageData({ name: "test", value: "x" })],
+    ),
+  ).rejects.toThrow("Ask the app's maintainer to restore it");
+  expect(s.journal.test).toBeUndefined();
+  expect(mocks.send).not.toHaveBeenCalled();
 });

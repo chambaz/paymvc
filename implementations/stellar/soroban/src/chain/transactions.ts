@@ -9,7 +9,7 @@ import {
 import { Buffer } from "buffer";
 import { server, type Deployment } from "./config";
 import { signerFor, type Session } from "./session";
-import { simulationError } from "./errors";
+import { contractError, simulationError } from "./errors";
 
 /**
  * The inclusion fee in stroops: the network's recent 90th percentile, at least the
@@ -46,10 +46,54 @@ export class RejectedTransaction extends BroadcastUnavailable {
   }
 }
 export class RevertedTransaction extends Error {
-  constructor() {
-    super("The transaction failed. Check funding and retry.");
+  constructor(
+    message = "The transaction failed on chain, and nothing changed. Retry.",
+  ) {
+    super(message);
   }
 }
+
+/**
+ * Why a transaction failed on chain, from the first host error in its diagnostic
+ * events. A transaction's footprint is fixed at simulation. A write to a key that
+ * depends on a counter, such as the next directory slot, falls outside it when
+ * another transaction moved the counter first.
+ */
+/** Whether a host error's data says that a key was outside the footprint. */
+function outsideFootprint(data: xdr.ScVal) {
+  const values = data.type === "scvVec" ? (data.vec ?? []) : [data];
+  return values.some(
+    (value) =>
+      value.type === "scvString" &&
+      value.value.includes("outside of the footprint"),
+  );
+}
+
+export function failureMessage(
+  events: readonly xdr.DiagnosticEvent[] = [],
+): string | undefined {
+  for (const event of events) {
+    const { topics, data } = event.event.body.v0;
+    const [name, value] = topics;
+    if (
+      name?.type !== "scvSymbol" ||
+      name.value !== "error" ||
+      value?.type !== "scvError"
+    )
+      continue;
+    const error = value.error;
+    if (error.type === "sceContract") return contractError(error.contractCode);
+    if (
+      error.type === "sceStorage" &&
+      error.code.name === "scecExceededLimit" &&
+      outsideFootprint(data)
+    )
+      return "Another transaction changed the same data first, so this one failed and nothing changed. Retry.";
+    return undefined;
+  }
+  return undefined;
+}
+
 export class ExpiredTransaction extends Error {
   constructor() {
     super(
@@ -125,7 +169,7 @@ export async function transact(
       );
     if (rpc.Api.isSimulationRestore(sim))
       throw new Error(
-        "This contract needs a separate storage restore. Restore its footprint before retrying.",
+        "This step needs archived contract data restored, and the restore does not fit in one transaction. Ask the app's maintainer to restore it, then retry.",
       );
     const tx = rpc.assembleTransaction(draft, sim).build();
     tx.sign(signer);
@@ -155,7 +199,7 @@ export async function transact(
     if (result.status === rpc.Api.GetTransactionStatus.FAILED) {
       delete s.journal[label];
       persist();
-      throw new RevertedTransaction();
+      throw new RevertedTransaction(failureMessage(result.diagnosticEventsXdr));
     }
     // After the deadline, NOT_FOUND proves absence while the RPC still covers the entire
     // signed lifetime. Without that history, current state must show no effect. It is read
