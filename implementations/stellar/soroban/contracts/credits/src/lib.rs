@@ -4,8 +4,8 @@
 mod tests;
 
 use soroban_sdk::{
-    Address, Env, MuxedAddress, String, contract, contracterror, contractimpl, contracttype,
-    panic_with_error, token::TokenInterface,
+    Address, Env, MuxedAddress, String, contract, contracterror, contractimpl, contractmeta,
+    contracttype, panic_with_error, token::TokenInterface,
 };
 use soroban_token_sdk::events;
 
@@ -117,6 +117,9 @@ fn spend_allowance(e: &Env, from: &Address, spender: &Address, amount: i128) {
             .set(&Key::Allowance(from.clone(), spender.clone()), &value);
     }
 }
+
+// SEP-55: the source repository, so explorers can link the code to its source.
+contractmeta!(key = "source_repo", val = "github:chambaz/paymvc");
 
 #[contract]
 pub struct Credits;

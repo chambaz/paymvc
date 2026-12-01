@@ -2,7 +2,7 @@
 
 use soroban_sdk::{
     Address, BytesN, Env, IntoVal, Val, Vec, contract, contractclient, contracterror,
-    contractevent, contractimpl, contracttype, panic_with_error, token,
+    contractevent, contractimpl, contractmeta, contracttype, panic_with_error, token,
 };
 
 const ALLOCATION: i128 = 100;
@@ -255,6 +255,9 @@ fn finish(e: &Env, mut record: Entry, state: State) {
     }
     .publish(e);
 }
+
+// SEP-55: the source repository, so explorers can link the code to its source.
+contractmeta!(key = "source_repo", val = "github:chambaz/paymvc");
 
 #[contract]
 pub struct PayMVC;
