@@ -4,20 +4,24 @@
  *
  *   npm run local
  *
- * The node is ephemeral and gets a new random network hash on each start, so
+ * The node runs on its own port and data directory, beside any default
+ * `thruput node`. Each start makes a new chain with a random network hash, so
  * browser sessions and test state from an earlier chain never match it. The
  * node funds the private local deployer key at genesis. This launcher is not
  * part of the production bundle.
  */
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { rmSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { toBase58 } from "@thruputchain/client";
-import { cliConfig, ensureKey } from "./cli";
+import { cliConfig, ensureKey, LOCAL_RPC_URL } from "./cli";
 
 /** Native tokens for the deployer: both deployments and the browser-test users. */
 const DEPLOYER_TOKENS = "1000";
 const { env, keyName } = cliConfig("local");
 const port = process.env.PAYMVC_DEV_PORT ?? "5190";
+/** The node's state. Each start removes it, so every run makes a new chain. */
+const dataDir = ".local/local-node";
 
 const children: ChildProcess[] = [];
 /** Each child leads its own process group, so stopping it also stops its workers. */
@@ -53,11 +57,16 @@ function runStep(command: string, args: string[], failure: string) {
 try {
   runStep("npm", ["run", "contracts:build"], "Contract build failed.");
   ensureKey(keyName, env);
+  rmSync(dataDir, { recursive: true, force: true });
 
   const node = start(
     "thruput",
     [
       "node",
+      "--port",
+      new URL(LOCAL_RPC_URL).port,
+      "--data-dir",
+      dataDir,
       "--key",
       keyName,
       "--initial-account-tokens",

@@ -7,6 +7,7 @@ import {
   loadSession,
   accountFor,
   newSession,
+  operationId,
   type Session,
 } from "../../src/chain/session";
 import {
@@ -304,15 +305,20 @@ async function startWallet(page: Page) {
   await expect(page.getByTestId("balance")).toHaveText("100");
   return address;
 }
-/** Register another user outside the browser. Returns its address. */
-async function registeredContact() {
+/** A funded wallet outside the browser, saved like a browser session. */
+async function fundedWallet() {
   const s = newSession(c);
   const address = accountFor(s).address;
-  await fundAddress(address);
   const persist = () => save(`.local/contact-${address}.json`, s);
   persist();
-  await payments(c, s, persist, () => {}).setup();
-  return address;
+  await fundAddress(address);
+  return { s, address, app: payments(c, s, persist, () => {}) };
+}
+/** Register another user outside the browser. Returns its address. */
+async function registeredContact() {
+  const wallet = await fundedWallet();
+  await wallet.app.setup();
+  return wallet.address;
 }
 
 test.describe("local failure paths", () => {
@@ -425,6 +431,35 @@ test.describe("local failure paths", () => {
     expect(sent.length).toBeGreaterThanOrEqual(2);
     expect(new Set(sent.map((bytes) => JSON.stringify(bytes))).size).toBe(1);
     await page.unrouteAll({ behavior: "wait" });
+  });
+
+  // A block takes one directory push, and one history push per account. The
+  // node excludes the rest, and the client sends their same bytes again.
+  test("concurrent registrations and payments to one account all land", async () => {
+    test.setTimeout(180_000);
+    const wallets = [];
+    for (let i = 0; i < 4; i++) wallets.push(await fundedWallet());
+    await Promise.all(wallets.map((wallet) => wallet.app.setup()));
+    const [recipient, ...payers] = wallets;
+    const labels = await Promise.all(
+      payers.map(async (payer) => {
+        const operation = operationId();
+        await payer.app.execute({
+          action: "send",
+          recipient: recipient!.address,
+          amount: "1",
+          id: "",
+          operation,
+        });
+        return payer.s.journal[`${operation}:send`]!;
+      }),
+    );
+    // Each payment wrote the recipient's history, so each landed in its own block.
+    const heights = labels.map((record) => record.blockHeight);
+    expect(new Set(heights).size).toBe(payers.length);
+    const dashboard = await readDashboard(c, recipient!.s);
+    expect(dashboard.balance).toBe(103n);
+    expect(dashboard.count).toBe(3n);
   });
 
   test("storage failure stops before a wallet is funded", async ({ page }) => {
