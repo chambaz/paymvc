@@ -137,7 +137,11 @@ fn registered(e: &Env, account: &Address) -> bool {
 /// active user stays live and listed.
 fn keep_profile(e: &Env, account: &Address) {
     let key = Key::Profile(account.clone());
-    let index: u64 = e.storage().persistent().get(&key).unwrap();
+    let index: u64 = e
+        .storage()
+        .persistent()
+        .get(&key)
+        .unwrap_or_else(|| panic_with_error!(e, Error::NotRegistered));
     keep(e, Some(&key));
     keep(e, Some(&Key::Member(index)));
 }
@@ -256,7 +260,8 @@ fn finish(e: &Env, mut record: Entry, state: State) {
     .publish(e);
 }
 
-// SEP-55: the source repository, so explorers can link the code to its source.
+// SEP-55 metadata: the source repository. An explorer shows a build as verified
+// only with a build attestation from the SEP-55 workflow.
 contractmeta!(key = "source_repo", val = "github:chambaz/paymvc");
 
 #[contract]

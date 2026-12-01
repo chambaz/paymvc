@@ -118,7 +118,8 @@ fn spend_allowance(e: &Env, from: &Address, spender: &Address, amount: i128) {
     }
 }
 
-// SEP-55: the source repository, so explorers can link the code to its source.
+// SEP-55 metadata: the source repository. An explorer shows a build as verified
+// only with a build attestation from the SEP-55 workflow.
 contractmeta!(key = "source_repo", val = "github:chambaz/paymvc");
 
 #[contract]

@@ -235,7 +235,17 @@ it("names the contract error of a failed transaction", async () => {
 it("keeps the general message when the RPC returns no diagnostics", async () => {
   mocks.get.mockResolvedValue(failed());
   await expect(run()).rejects.toThrow(
-    "The transaction failed. Check funding and retry.",
+    "The transaction failed on chain, and nothing changed. Retry.",
+  );
+});
+it("keeps the general message for another storage limit", async () => {
+  mocks.get.mockResolvedValue(
+    failed([
+      errorEvent(xdr.ScError.sceStorage(xdr.ScErrorCode.scecExceededLimit)),
+    ]),
+  );
+  await expect(run()).rejects.toThrow(
+    "The transaction failed on chain, and nothing changed. Retry.",
   );
 });
 it("waits for a duplicate submission to land", async () => {

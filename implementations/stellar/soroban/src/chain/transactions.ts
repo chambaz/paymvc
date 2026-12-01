@@ -46,7 +46,9 @@ export class RejectedTransaction extends BroadcastUnavailable {
   }
 }
 export class RevertedTransaction extends Error {
-  constructor(message = "The transaction failed. Check funding and retry.") {
+  constructor(
+    message = "The transaction failed on chain, and nothing changed. Retry.",
+  ) {
     super(message);
   }
 }
@@ -57,11 +59,22 @@ export class RevertedTransaction extends Error {
  * depends on a counter, such as the next directory slot, falls outside it when
  * another transaction moved the counter first.
  */
+/** Whether a host error's data says that a key was outside the footprint. */
+function outsideFootprint(data: xdr.ScVal) {
+  const values = data.type === "scvVec" ? (data.vec ?? []) : [data];
+  return values.some(
+    (value) =>
+      value.type === "scvString" &&
+      value.value.includes("outside of the footprint"),
+  );
+}
+
 export function failureMessage(
   events: readonly xdr.DiagnosticEvent[] = [],
 ): string | undefined {
   for (const event of events) {
-    const [name, value] = event.event.body.v0.topics;
+    const { topics, data } = event.event.body.v0;
+    const [name, value] = topics;
     if (
       name?.type !== "scvSymbol" ||
       name.value !== "error" ||
@@ -70,7 +83,11 @@ export function failureMessage(
       continue;
     const error = value.error;
     if (error.type === "sceContract") return contractError(error.contractCode);
-    if (error.type === "sceStorage" && error.code.name === "scecExceededLimit")
+    if (
+      error.type === "sceStorage" &&
+      error.code.name === "scecExceededLimit" &&
+      outsideFootprint(data)
+    )
       return "Another transaction changed the same data first, so this one failed and nothing changed. Retry.";
     return undefined;
   }

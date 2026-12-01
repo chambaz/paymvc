@@ -607,7 +607,14 @@ fn a_signature_without_the_token_transfer_cannot_pay() {
             },
         }])
         .try_send(a, b, &7, &op);
-    assert!(result.is_err());
+    // The token's `require_auth` finds no authorization for its transfer.
+    assert_eq!(
+        result,
+        Err(Ok(soroban_sdk::Error::from_type_and_code(
+            soroban_sdk::xdr::ScErrorType::Context,
+            soroban_sdk::xdr::ScErrorCode::InvalidAction,
+        )))
+    );
     assert_eq!(d.credits().balance(a), 100);
     assert_eq!(d.client().entry(a, &op), None);
 }
@@ -634,14 +641,25 @@ fn registration_writes_the_counter_outside_the_instance() {
     });
 }
 
-/// An archived profile is never read as absent: registering again fails
-/// instead of allocating twice.
+/// An archived profile is never read as absent. Since protocol 23 the call
+/// restores it automatically, so registering again fails with
+/// `AlreadyRegistered` instead of allocating twice. Only the profile is
+/// archived here: a payment between other users keeps both instances live.
 #[test]
 fn an_archived_profile_cannot_register_again() {
     let d = Demo::new();
     d.register();
-    d.env
-        .ledger()
-        .with_mut(|ledger| ledger.sequence_number += TTL + 1);
-    assert!(d.client().try_register(&d.users[0]).is_err());
+    let jump = |d: &Demo| {
+        d.env
+            .ledger()
+            .with_mut(|ledger| ledger.sequence_number += TTL / 2 + 1)
+    };
+    jump(&d);
+    d.client().send(&d.users[2], &d.users[3], &1, &d.op(1));
+    jump(&d);
+    assert_eq!(
+        d.client().try_register(&d.users[0]),
+        Err(Ok(Error::AlreadyRegistered.into()))
+    );
+    assert_eq!(d.credits().balance(&d.users[0]), 100);
 }
