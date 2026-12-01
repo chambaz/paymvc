@@ -48,7 +48,7 @@ Storage:
 - The `Entries` resource holds all entries, `Table<EntryKey, Entry>`, keyed by `(from, operation)`. There is no global entry counter.
 - Each registered address holds a `Profile` resource with its activity, `Table<u64, EntryKey>` with a count. `activity(account, before, limit)` returns the entries with history index below `before`, newest first. The client starts with `before = activity_count`, so a new entry cannot shift a later page.
 
-Each operation adds three table items: the entry and one activity item for each participant. Each new item pays a refundable storage deposit.
+A send or a request adds three table items: the entry and one activity item for each participant. Approve and decline change the entry in place. Each new item pays a storage deposit, which is refunded only when the item is deleted; PayMVC never deletes one.
 
 Aptos runs a block's transactions in parallel (Block-STM). It records what each transaction reads and writes, and runs a transaction again when an earlier one in the block wrote data that it read. A resource is one value to Block-STM, and a new table item is its own value. So the directory count lives apart from the entries: every registration writes `Directory`, and payments read only the `Entries` table handle, which never changes. A registration therefore makes only other registrations in its block run again. Payments between different accounts write different table items and `Profile` resources and do not conflict. The counts are not aggregators, because each count is also the key of the next table item, and reading an aggregator's value removes its parallelism.
 
@@ -107,7 +107,7 @@ When the node does not know the saved hash, the client proves the outcome from t
 
 This is the Aptos form of EVM's "nonce passed" check. When the expected entry or registration is already on chain, the client confirms the saved transaction directly. Definitive failure or proven expiry requires an explicit retry.
 
-Transactions use sequence numbers, not orderless transactions. Orderless transactions expire within 60 seconds, but they have no sequence number, so the only proof would be ledger time plus an absent effect. Each session has one writer, so sequence numbers cost nothing here. Aptos also supports fee-payer transactions, where another account pays gas. PayMVC does not use them, because each user funds a disposable wallet and a sponsor would need a server key.
+Transactions use sequence numbers, not orderless transactions. Orderless transactions must expire within 100 seconds, but they have no sequence number, so the only proof would be ledger time plus an absent effect. Each session has one writer, so sequence numbers cost nothing here. Aptos also supports fee-payer transactions, where another account pays gas. PayMVC does not use them, because each user funds a disposable wallet and a sponsor would need a server key.
 
 The contract emits `Registered`, `Created`, and `Resolved` events (`#[event]`). `Resolved` names the requester and the payer. The app reads state, not events; the events let explorers and indexers follow payments.
 
@@ -122,10 +122,10 @@ aptos move deploy-object --package-dir contracts --address-name paymvc --private
 `npm run deploy` runs that command for you:
 
 1. It creates `.local/testnet-deployer.json` if needed and prints its address.
-2. If `public/deployment.json` names a publication by this deployer, it verifies that deployment again and publishes nothing. `npm run deploy -- --replace` publishes a new deployment instead.
+2. If `public/deployment.json` exists, it verifies that deployment again and publishes nothing. If the record is not a code-object publication by this deployer, or the lookup fails, it stops. `npm run deploy -- --replace` publishes a new deployment instead.
 3. Before it publishes, it checks that the deployer holds at least 0.1 APT. If not, it prints the amount needed and stops. Publishing used 64,059 gas units, about 0.064 APT.
 4. It runs `aptos move deploy-object` with a temporary CLI profile under `.local/` (mode 0600), removed afterwards. The profile holds the key and the endpoint, so neither appears on a command line. `RPC_URL` can select a keyed endpoint. `Move.toml` sets `upgrade_policy = "immutable"`.
-5. It reads the code object's address from the publication's `Publish` event, compiles the source for that address, and checks that both published modules match it byte for byte. Then it verifies the chain ID, the asset metadata, and the immutable policy, and writes `public/deployment.json`. The browser repeats the module hash and policy checks once per page load.
+5. It reads the publication's hash from the CLI's JSON output and the code object's address from its `Publish` event, compiles the source for that address, and checks that both published modules match it byte for byte. Then it verifies the chain ID, the asset metadata, and the immutable policy, and writes `public/deployment.json`. The browser repeats the module hash and policy checks once per page load.
 
 `deploy-object` publishes into a new object whose address derives from the deployer's address and sequence number. So each deployment has its own address, and the same deployer can publish again without a new key. The package is immutable, so nobody can change `credits` or `paymvc`. The object's owner, the deployer, can still publish another package at that address. Such a package cannot reach PayMVC's resources or call `credits::mint`, so the browser checks only the `paymvc` package and ignores others. The session key includes the package address and publish hash, so a new deployment gets new sessions. Keep `.local/` private.
 

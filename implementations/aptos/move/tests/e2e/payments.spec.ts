@@ -368,9 +368,8 @@ test("second tab cannot write and private files cannot be served", async ({
   await second.close();
 });
 
-// Block-STM runs a block's transactions in parallel and re-executes one when an earlier
-// transaction wrote what it read, so concurrent registrations and payments to one
-// account all land.
+// Registrations and payments sent at the same time, some to one account, all land.
+// No write depends on a value that the client read before signing.
 test("concurrent registrations and payments to one account all land", async () => {
   test.skip(live, "Additional fixtures use the local faucet.");
   test.setTimeout(180_000);

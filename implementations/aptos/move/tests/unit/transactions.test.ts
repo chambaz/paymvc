@@ -54,7 +54,10 @@ const c: Deployment = {
   modules: { credits: "2".repeat(64), paymvc: "3".repeat(64) },
   faucetUrl: "https://aptos.dev/network/faucet",
 };
-function missing(message = "Transaction not found") {
+function missing(
+  message = "Transaction not found",
+  error_code = "transaction_not_found",
+) {
   return new AptosApiError({
     apiType: AptosApiType.FULLNODE,
     aptosRequest: { url: c.rpcUrl, method: "GET" },
@@ -63,7 +66,7 @@ function missing(message = "Transaction not found") {
       statusText: "Not Found",
       data: {
         message,
-        error_code: "transaction_not_found",
+        error_code,
       },
       url: c.rpcUrl,
       headers: {},
@@ -353,10 +356,24 @@ it("proves expiry from an unused sequence number, without history", async () => 
 it("treats an account with no resource as having used no sequence number", async () => {
   const s = saved();
   ledger("1001000000");
-  client.getAccountResource.mockRejectedValue(missing("Resource not found"));
+  client.getAccountResource.mockRejectedValue(
+    missing("Resource not found", "resource_not_found"),
+  );
   await expect(
     transact(c, s, vi.fn(), () => {}, "payment", vi.fn()),
   ).rejects.toBeInstanceOf(ExpiredTransaction);
+});
+it("keeps the outcome unknown when the node has not reached the ledger version", async () => {
+  const s = saved();
+  ledger("1001000000");
+  client.getAccountResource.mockRejectedValue(
+    missing("Ledger version not found", "version_not_found"),
+  );
+  await expect(
+    transact(c, s, vi.fn(), () => {}, "payment", vi.fn()),
+  ).rejects.toBeInstanceOf(UnknownOutcome);
+  expect(s.journal.payment?.confirmed).toBe(false);
+  expect(client.transaction.submit.simple).not.toHaveBeenCalled();
 });
 it("keeps the outcome unknown when the sequence number read fails", async () => {
   const s = saved();

@@ -123,7 +123,11 @@ export async function transact(
     });
     return found?.type === "user_transaction" ? found : undefined;
   };
-  /** The sender's next sequence number at `version`. An account with no resource has used none. */
+  /**
+   * The sender's next sequence number at `version`. Using a sequence number creates the
+   * account resource, so an account without one has used none. A node that has not
+   * reached `version` also answers 404, with `version_not_found`, which proves nothing.
+   */
   const nextSequence = async (version: string) => {
     try {
       const account = await client.getAccountResource<{
@@ -135,7 +139,12 @@ export async function transact(
       });
       return BigInt(account.sequence_number);
     } catch (error) {
-      if (error instanceof AptosApiError && error.status === 404) return 0n;
+      if (
+        error instanceof AptosApiError &&
+        error.status === 404 &&
+        error.data?.error_code === "resource_not_found"
+      )
+        return 0n;
       throw new UnknownOutcome();
     }
   };

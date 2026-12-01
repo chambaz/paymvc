@@ -1,4 +1,5 @@
 import {
+  AptosApiError,
   Hex,
   type LedgerInfo,
   type SimpleTransaction,
@@ -204,7 +205,11 @@ async function atOneVersion<T>(
 ) {
   const attempt = async () =>
     read(BigInt((await latestLedger(c)).ledger_version));
-  return attempt().catch(attempt);
+  return attempt().catch((error: unknown) => {
+    if (error instanceof AptosApiError && error.status === 404)
+      return attempt();
+    throw error;
+  });
 }
 export const readContacts = (c: Deployment, s: Session, start: bigint) =>
   atOneVersion(c, (version) => contactsAt(c, s, start, version));

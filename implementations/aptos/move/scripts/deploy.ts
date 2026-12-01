@@ -57,27 +57,36 @@ const client = server({ rpcUrl, network });
 const ledger = await client.getLedgerInfo();
 const record = local ? "public/local.json" : "public/deployment.json";
 
-/** The deployer's successful code-object publication with this hash, if any. */
+/** The deployer's successful code-object publication with this hash. */
 async function publication(hash: string) {
-  const found = await client
-    .getTransactionByHash({ transactionHash: hash })
-    .catch(() => undefined);
+  const found = await client.waitForTransaction({
+    transactionHash: hash,
+    options: { timeoutSecs: 30, checkSuccess: false },
+  });
   if (
-    found?.type !== "user_transaction" ||
+    found.type !== "user_transaction" ||
     !found.success ||
     normalizeAddress(found.sender) !== owner ||
     !("function" in found.payload) ||
     found.payload.function !== "0x1::object_code_deployment::publish"
   )
-    return undefined;
+    throw new Error(`${hash} is not a code-object publication by ${owner}.`);
   return found;
 }
 
 // A public deployment is the app's identity: wallets, the directory, and evidence refer
 // to it. So a rerun verifies the recorded deployment, and only --replace publishes anew.
+// The local node starts empty on every run, so its record never carries over.
 let published =
-  !process.argv.includes("--replace") && existsSync(record)
-    ? await publication(JSON.parse(readFileSync(record, "utf8")).publishHash)
+  !local && !process.argv.includes("--replace") && existsSync(record)
+    ? await publication(
+        JSON.parse(readFileSync(record, "utf8")).publishHash,
+      ).catch((error: unknown) => {
+        throw new Error(
+          `Could not verify the deployment in ${record}. Nothing was published. Rerun with --replace to publish a new deployment.`,
+          { cause: error },
+        );
+      })
     : undefined;
 if (!published) {
   const balance = BigInt(
@@ -115,7 +124,7 @@ if (!published) {
     );
     // deploy-object publishes into a new object whose address derives from the
     // deployer and its sequence number, and compiles `paymvc` for that address.
-    execFileSync(
+    const output = execFileSync(
       "aptos",
       [
         "move",
@@ -128,22 +137,17 @@ if (!published) {
         "publish",
         "--assume-yes",
       ],
-      { stdio: "inherit", cwd: dir },
+      { stdio: ["inherit", "pipe", "inherit"], cwd: dir, encoding: "utf8" },
     );
+    // The CLI prints its result as JSON after any build output.
+    const result = JSON.parse(output.slice(output.indexOf("{\n"))) as {
+      Result: { transaction_hash: string };
+    };
+    published = await publication(result.Result.transaction_hash);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-  // The publication is the deployer's latest transaction.
-  const { sequence_number } = await client.getAccountInfo({
-    accountAddress: owner,
-  });
-  const [latest] = await client.getAccountTransactions({
-    accountAddress: owner,
-    options: { offset: BigInt(sequence_number) - 1n, limit: 1 },
-  });
-  published = latest && (await publication(latest.hash));
 }
-if (!published) throw new Error("Publish transaction not found.");
 const pkg = objectAddress(published);
 
 /** The code object that a publication created, from its `Publish` event. */
