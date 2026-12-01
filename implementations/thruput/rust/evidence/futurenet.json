@@ -3,12 +3,12 @@
   "implementation": "thruput-rust",
   "network": "futurenet",
   "deployment": {
-    "paymvc": "31KgzDadi5WoRfBo8vpVmmkaq836W39kFNg2ea3Agxbj",
-    "credits": "4hJizyCgnHwMGaqWeNrH6ccFxcHpMBPXVN3RiE9SWzMC"
+    "paymvc": "D2VmyD5HVJV3x4bLmXSgFMA4bn17Q8cnhyiYuVPpWYyr",
+    "credits": "4Nwq7eaR2PSrzJmKgdbH6VAwnunMswNPLzwXSdss5b6A"
   },
   "chain": {
-    "revision": "a4d730791b6c569f8cdffce1101c99ee3cb93c17",
-    "date": "2026-11-26T21:25:08.928Z",
+    "revision": "8b4f382a335037d25c6010d9cd5d3271c920aeca",
+    "date": "2026-12-01T21:28:39.001Z",
     "result": "passed",
     "balances": {
       "a": "85",
@@ -21,182 +21,52 @@
     "transactions": [
       {
         "step": "fund-a",
-        "hash": "8SjLSzrg2LMFLoj8Vu88EMkb7qehCKaBnwnZf8dDhd2b"
+        "hash": "FMDamWy5s68mV7CdtoCuvzfvbGXQvoiWHW8NYYZQEn1a"
       },
       {
         "step": "register-a",
-        "hash": "7YdcKo2sh5kbSCxHp8FugtWedHPLTKYnV92tXaZX7Yj5"
+        "hash": "7n2qJ7DCMspgYGFu1PydKMXQV8jDvA6we6LK149nXX8B"
       },
       {
         "step": "fund-b",
-        "hash": "HjbMmfrYFiBt7MdTg7fiwZwSEusaBF1Bbyu2vqb8ybFo"
+        "hash": "42sdPEYEPJxNkzaMWUCGAneaB5bfV4f8m7bqBgQMh2r8"
       },
       {
         "step": "register-b",
-        "hash": "A3DeGjSTq8rBbKTRyMzCFY9nkGmji5sbSfx4DddCcd7V"
+        "hash": "9kGzvs8RqP1KiAqCdPCUm22xerupGhhyZS2EQdMRrmqC"
       },
       {
         "step": "send7",
-        "hash": "3BtmxV2exLTYXNDqo8C5inauRegoEHk6AKJKjTEmxqRH"
+        "hash": "5Z4nEGxoNaS5W9sF2j7xyrDfSJEDBT8AjkuVFzWpKsF5"
       },
       {
         "step": "request20",
-        "hash": "4iThJDc4QMzj1f1ysLKpTJ3cvHozzX92VkG5brBJ5k5K"
+        "hash": "GGpp1s6DDFeEHZTnXnuc5iaUuTx48mUd2Rhc8PcNte61"
       },
       {
         "step": "approve20",
-        "hash": "EHUQt4F64jh2yrKtPP9X1gPKhLB2tw9ekHxdVJFLEELW"
+        "hash": "EMCwVz5JkX2Mwb7guj3qJrU2VXKNtJeedx64DrsbpqMi"
       },
       {
         "step": "request5",
-        "hash": "HqqJYH6XzniUiEazYC4RyXDRo6XWJibNJFnMALKQBnJ1"
+        "hash": "3DX9tNQgnsy3nHnPteohpdirRb2uVgjCMyf9TDT2XWgW"
       },
       {
         "step": "decline5",
-        "hash": "5zaamv9pFz2Ct1f6VM4Hw6XWwRWATFWjfQh4SWuFUpeE"
+        "hash": "E4Br5N6uHAVfiDoBQ65RNa2JgPko2KdkNjdrEiJuAq55"
       },
       {
         "step": "request9",
-        "hash": "BszPkS3JYeLePZbZ7pDtRD544cEkFAAMQMiUiifhKZkx"
+        "hash": "BBuJsUw88btsHxmQLkqojCJUgsmrvcgh5McXRLdSteGh"
       },
       {
         "step": "approve9",
-        "hash": "EJX2YoXaVDt5mJeGDf4KJhzuT2JWtK14i62vX7ujSvA7"
+        "hash": "A1nFttycSLSpBxJ4fZCRfDb9Rc9xeSVQ2BFTwS9mSSGp"
       },
       {
         "step": "external3",
-        "hash": "9J94fai1TbkuyJCWbhTz76KvwaFDZqwqBHikNy9peyLY"
+        "hash": "7xonMWE7fWkoY3T7XaKFXuhrmwZWYWqiuezsXut947cj"
       }
     ]
-  },
-  "browser": [
-    {
-      "revision": "a4d730791b6c569f8cdffce1101c99ee3cb93c17",
-      "date": "2026-11-26T21:25:43.816Z",
-      "result": "passed",
-      "balances": {
-        "a": "85",
-        "b": "115"
-      },
-      "activity": {
-        "a": 4,
-        "b": 4
-      },
-      "transactions": [
-        {
-          "step": "fund-a",
-          "hash": "Eje17YEAixT5bm71YiAhmjYgKJuM8xkTL2NQ4bHVuTgD"
-        },
-        {
-          "step": "register-a",
-          "hash": "6Z87XK5tYUmHNCt9zshqeMgoN2x6aphG9wFBAdVSe85M"
-        },
-        {
-          "step": "fund-b",
-          "hash": "JBBjuZA84SVLRH4AJvEyCQePZ16hEfu7KcHLcJu4M5eJ"
-        },
-        {
-          "step": "register-b",
-          "hash": "HWZNSVP6Abe2SevhpeAeEMdqXyTZGF3vSh5SKcJEcEWD"
-        },
-        {
-          "step": "send7",
-          "hash": "AYynH6jZjSexydmsSBSywnxeRAzvPeFTpnwwh2YRdihX"
-        },
-        {
-          "step": "request20",
-          "hash": "7MyGyYm1Fg5FgZcfV2C4DJjMRkEHLcxBP5EjAq7scuHv"
-        },
-        {
-          "step": "approve20",
-          "hash": "8wsRkghHTqSdnQT63LmcfFjCwAez8MskVs9JxyZcNDtY"
-        },
-        {
-          "step": "request5",
-          "hash": "CKx775Uxn4y3SqJgaynXRfcAfHjBGob9mhWMnkB6cMC3"
-        },
-        {
-          "step": "decline5",
-          "hash": "CaJBKbo2H8J7Djy7DUygSFtowePkkybMmTVEZ9w2dfWh"
-        },
-        {
-          "step": "request9",
-          "hash": "GvikdjiRxPQaHaYLE1Yuna9AnrviVZ7ZpGEna4znFvvt"
-        },
-        {
-          "step": "approve9",
-          "hash": "ECDAqqZktXKWa9mVHhFeGxpc9RxyjuH7kckADkVkPqYh"
-        },
-        {
-          "step": "external3",
-          "hash": "AftGTG7zJ3n27BKxGAqm6AND5YiBSqZMrmkGCsFnr2nF"
-        }
-      ],
-      "viewport": "desktop"
-    },
-    {
-      "revision": "a4d730791b6c569f8cdffce1101c99ee3cb93c17",
-      "date": "2026-11-26T21:26:14.303Z",
-      "result": "passed",
-      "balances": {
-        "a": "85",
-        "b": "115"
-      },
-      "activity": {
-        "a": 4,
-        "b": 4
-      },
-      "transactions": [
-        {
-          "step": "fund-a",
-          "hash": "EeLLk1o4Hg53V5e2S32pr8fdDHwVG2iyzCZDDnpZf5JH"
-        },
-        {
-          "step": "register-a",
-          "hash": "2yd2nN9wAnmGPC9NtY4Wu577niD51stwaYQoTAtxQNZC"
-        },
-        {
-          "step": "fund-b",
-          "hash": "D4Ang3neyAT2ZJzpvA3QCMAcb2esoKFc3RHats2dUiep"
-        },
-        {
-          "step": "register-b",
-          "hash": "7Vk6hwpErhMPBBxW1ZoVo7YtRyki3cZBwhMF4ZkbqhHZ"
-        },
-        {
-          "step": "send7",
-          "hash": "GxyoSnabkLjnED9DWrCFZF5XyWth8jnvaUNhPsVKMgjE"
-        },
-        {
-          "step": "request20",
-          "hash": "4gbzxUZ8vLc7rzsDq5gdfXTMX3ekUreBYzo977CpyG4T"
-        },
-        {
-          "step": "approve20",
-          "hash": "CY4TciL5EpHbznaQFy3mXrbj7eKcAQV5dVqn7g66mXAV"
-        },
-        {
-          "step": "request5",
-          "hash": "3TCDyrYB7vYg8HWMRSdEKae8bja3YcuC2KtzpFbfmPW7"
-        },
-        {
-          "step": "decline5",
-          "hash": "7pJHrDmR5aUPGwAjSFef3XvTVMG7FNjG7EsScbcTboed"
-        },
-        {
-          "step": "request9",
-          "hash": "89kgoiyCdXnWpoUQTTYtrrHNTG6QjjwAN4hPmXw4ayt7"
-        },
-        {
-          "step": "approve9",
-          "hash": "GfjeUdwUULntzoVed7NyZqRQkNX16F2kn6VeckeWZDbt"
-        },
-        {
-          "step": "external3",
-          "hash": "4i8AczBXpR7AaHHSLGFntwgMd7KKN4vT3rvcrJU5E2A7"
-        }
-      ],
-      "viewport": "mobile"
-    }
-  ]
+  }
 }
