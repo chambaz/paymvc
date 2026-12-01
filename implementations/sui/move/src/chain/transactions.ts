@@ -73,16 +73,16 @@ export async function transact(
   if (!record) {
     progress("Preparing transaction");
     const tx = await build();
-    const state = await client.getCurrentSystemState();
+    // One read gives the epoch and the checkpoint from the same node.
     const { response: service } = await client.ledgerService.getServiceInfo({});
-    if (service.checkpointHeight === undefined)
+    if (service.checkpointHeight === undefined || service.epoch === undefined)
       throw new Error("Could not establish transaction history coverage.");
-    const epoch = (BigInt(state.systemState.epoch) + 1n).toString();
+    const epoch = (service.epoch + 1n).toString();
     tx.setSender(accountFor(s).address);
     // Validators reject timestamp windows ("not yet supported"), so expiry is by epoch only.
     tx.setExpiration({
       ValidDuring: {
-        minEpoch: state.systemState.epoch,
+        minEpoch: service.epoch.toString(),
         maxEpoch: epoch,
         minTimestamp: null,
         maxTimestamp: null,
@@ -121,11 +121,11 @@ export async function transact(
     const unknown = () => {
       throw new UnknownOutcome();
     };
-    const state = await client.getCurrentSystemState().catch(unknown);
-    if (BigInt(state.systemState.epoch) > BigInt(record.epoch)) {
-      const { response: service } = await Promise.resolve(
-        client.ledgerService.getServiceInfo({}),
-      ).catch(unknown);
+    const { response: service } = await Promise.resolve(
+      client.ledgerService.getServiceInfo({}),
+    ).catch(unknown);
+    if (service.epoch === undefined) throw new UnknownOutcome();
+    if (service.epoch > BigInt(record.epoch)) {
       const covered =
         service.lowestAvailableCheckpoint !== undefined &&
         service.lowestAvailableCheckpoint <= BigInt(record.checkpoint);
