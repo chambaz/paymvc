@@ -13,10 +13,11 @@ import {
 import {
   accountFor,
   newSession,
+  operationId,
   loadSession,
   type Session,
 } from "../../src/chain/session";
-import { payments, paymentCoin } from "../../src/chain/payments";
+import { payments, paymentCoin, readDashboard } from "../../src/chain/payments";
 import { transact } from "../../src/chain/transactions";
 import { writeEvidence, type Viewport } from "../../scripts/evidence";
 
@@ -259,6 +260,41 @@ test("canonical independent-user scenario, external transfer, reload, and reset"
     await a.close();
     await b.close();
   }
+});
+
+// Every write goes through consensus on the shared App, which orders them. So
+// concurrent registrations and payments to one account all land, one after another.
+test("concurrent registrations and payments to one account all land", async () => {
+  test.skip(live, "Additional fixtures use the local faucet.");
+  test.setTimeout(180_000);
+  const c = config();
+  const sessions = Array.from({ length: 4 }, () => newSession(c));
+  for (const s of sessions) await fund(accountFor(s).address);
+  const app = (s: Session) =>
+    payments(
+      c,
+      s,
+      () => {},
+      () => {},
+    );
+  await Promise.all(sessions.map((s) => app(s).setup()));
+  const [recipient, ...payers] = sessions;
+  await Promise.all(
+    payers.map((s) =>
+      app(s).execute({
+        action: "send",
+        recipient: accountFor(recipient!).address,
+        amount: "1",
+        id: "",
+        operation: operationId(),
+      }),
+    ),
+  );
+  // A dashboard read fails for an unregistered wallet, so these also check registration.
+  const dashboard = await readDashboard(c, recipient!);
+  expect(dashboard.balance).toBe(103n);
+  expect(dashboard.count).toBe(3n);
+  for (const s of payers) expect((await readDashboard(c, s)).balance).toBe(99n);
 });
 
 test("native address-balance credits remain spendable", async () => {
