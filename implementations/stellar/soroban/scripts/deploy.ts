@@ -13,8 +13,11 @@ import { createHash, randomBytes } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { Contract, Networks } from "@stellar/stellar-sdk";
 import { parseDeployment, server, type Deployment } from "../src/chain/config";
-import { verifyDeployment } from "../src/chain/payments";
-import { readApp } from "../src/chain/payments";
+import {
+  fundingBudget,
+  readApp,
+  verifyDeployment,
+} from "../src/chain/payments";
 
 const local = process.env.LOCAL === "1";
 // RPC_URL selects the endpoint this script uses. It can hold a provider key, so the
@@ -64,16 +67,8 @@ if (!existsSync(`${directory}/identity/deployer.toml`))
 const deployer = stellar("keys", "address", "deployer");
 console.log(`Deployer: ${deployer}`);
 const required = 100n * 10_000_000n; // 100 XLM covers both uploads and the deploy.
-const balance = async () => {
-  const response = await fetch(`${c.horizonUrl}/accounts/${deployer}`);
-  if (response.status === 404) return 0n;
-  if (!response.ok) throw new Error("Cannot check the deployer balance.");
-  const account = (await response.json()) as {
-    balances: { asset_type: string; balance: string }[];
-  };
-  const xlm = account.balances.find((b) => b.asset_type === "native")!;
-  return BigInt(xlm.balance.replace(".", ""));
-};
+// The RPC reads the account entry directly, as the app does.
+const balance = async () => (await fundingBudget(c, deployer)).balance;
 if ((await balance()) < required) {
   try {
     stellar("keys", "fund", "deployer");
@@ -82,8 +77,7 @@ if ((await balance()) < required) {
       `Fund ${deployer} with at least 100 XLM through ${c.faucetUrl}, then retry.`,
     );
   }
-  // Horizon shows the funding once it ingests the ledger, which can take a
-  // few seconds after Friendbot returns.
+  // The RPC shows the funding once the ledger with Friendbot's payment closes.
   const deadline = Date.now() + 30_000;
   while ((await balance()) < required) {
     if (Date.now() > deadline)

@@ -2,7 +2,7 @@
 
 use soroban_sdk::{
     Address, BytesN, Env, IntoVal, Val, Vec, contract, contractclient, contracterror,
-    contractevent, contractimpl, contracttype, panic_with_error, token,
+    contractevent, contractimpl, contractmeta, contracttype, panic_with_error, token,
 };
 
 const ALLOCATION: i128 = 100;
@@ -18,10 +18,12 @@ pub trait Credits {
 #[contracttype]
 #[derive(Clone)]
 enum Key {
-    // Instance storage
+    // Instance storage: set once by the constructor.
     Token,
+    // Persistent storage. The counter has its own entry, so a registration does
+    // not write the instance that every call reads.
     ProfileCount,
-    // Persistent storage
+    /// The account's directory index.
     Profile(Address),
     Member(u64),
     ActivityCount(Address),
@@ -76,12 +78,14 @@ pub struct Created {
     pub kind: Kind,
 }
 
-/// A request was paid or declined.
+/// A request was paid or declined. `to` is the payer who resolved it.
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Resolved {
     #[topic]
     pub from: Address,
+    #[topic]
+    pub to: Address,
     pub operation: BytesN<32>,
     pub state: State,
 }
@@ -117,16 +121,36 @@ fn save<V: IntoVal<Env, Val>>(e: &Env, key: &Key, value: &V) {
     keep(e, Some(key));
 }
 
+fn token_address(e: &Env) -> Address {
+    e.storage().instance().get(&Key::Token).unwrap()
+}
+
 fn token(e: &Env) -> token::Client<'_> {
-    token::Client::new(e, &e.storage().instance().get(&Key::Token).unwrap())
+    token::Client::new(e, &token_address(e))
 }
 
 fn registered(e: &Env, account: &Address) -> bool {
     e.storage().persistent().has(&Key::Profile(account.clone()))
 }
 
+/// Extends a registered account's profile and its directory entry, so an
+/// active user stays live and listed.
+fn keep_profile(e: &Env, account: &Address) {
+    let key = Key::Profile(account.clone());
+    let index: u64 = e
+        .storage()
+        .persistent()
+        .get(&key)
+        .unwrap_or_else(|| panic_with_error!(e, Error::NotRegistered));
+    keep(e, Some(&key));
+    keep(e, Some(&Key::Member(index)));
+}
+
 fn profile_count(e: &Env) -> u64 {
-    e.storage().instance().get(&Key::ProfileCount).unwrap_or(0)
+    e.storage()
+        .persistent()
+        .get(&Key::ProfileCount)
+        .unwrap_or(0)
 }
 
 fn activity_count(e: &Env, account: &Address) -> u64 {
@@ -165,21 +189,21 @@ fn create(e: &Env, from: Address, to: Address, amount: i128, operation: BytesN<3
     if !(1..=MAX_AMOUNT).contains(&amount) {
         panic_with_error!(e, Error::InvalidAmount);
     }
+    if operation == BytesN::from_array(e, &[0; 32]) {
+        panic_with_error!(e, Error::InvalidOperation);
+    }
     if from == to {
         panic_with_error!(e, Error::InvalidParticipants);
     }
     if !registered(e, &from) || !registered(e, &to) {
         panic_with_error!(e, Error::NotRegistered);
     }
-    if operation == BytesN::from_array(e, &[0; 32]) {
-        panic_with_error!(e, Error::InvalidOperation);
-    }
     if entry(e, &from, &operation).is_some() {
         panic_with_error!(e, Error::OperationUsed);
     }
-    // Active profiles stay live, so a payment rarely has to restore an archived one.
-    keep(e, Some(&Key::Profile(from.clone())));
-    keep(e, Some(&Key::Profile(to.clone())));
+    // Active users stay live and listed, so a payment rarely restores an archived entry.
+    keep_profile(e, &from);
+    keep_profile(e, &to);
     let state = match kind {
         Kind::Transfer => {
             token(e).transfer(&from, &to, &amount);
@@ -219,7 +243,7 @@ fn pending(e: &Env, payer: &Address, from: &Address, operation: &BytesN<32>) -> 
     if record.kind != Kind::Request || record.state != State::Pending {
         panic_with_error!(e, Error::NotPending);
     }
-    keep(e, Some(&Key::Profile(payer.clone())));
+    keep_profile(e, payer);
     record
 }
 
@@ -229,11 +253,16 @@ fn finish(e: &Env, mut record: Entry, state: State) {
     save(e, &key, &record);
     Resolved {
         from: record.from,
+        to: record.to,
         operation: record.operation,
         state,
     }
     .publish(e);
 }
+
+// SEP-55 metadata: the source repository. An explorer shows a build as verified
+// only with a build attestation from the SEP-55 workflow.
+contractmeta!(key = "source_repo", val = "github:chambaz/paymvc");
 
 #[contract]
 pub struct PayMVC;
@@ -251,7 +280,7 @@ impl PayMVC {
     }
 
     pub fn token(e: Env) -> Address {
-        e.storage().instance().get(&Key::Token).unwrap()
+        token_address(&e)
     }
 
     /// Adds `owner` to the directory and mints 100 credits, once.
@@ -260,11 +289,16 @@ impl PayMVC {
         if registered(&e, &owner) {
             panic_with_error!(&e, Error::AlreadyRegistered);
         }
+        // The next directory index comes from the counter when this runs, so the
+        // transaction's footprint names `Member(index)` from its simulation. If
+        // another registration lands first, this write falls outside the
+        // footprint and the transaction fails; the client explains, and the
+        // user retries.
         let index = profile_count(&e);
-        e.storage().instance().set(&Key::ProfileCount, &(index + 1));
-        save(&e, &Key::Profile(owner.clone()), &());
+        save(&e, &Key::ProfileCount, &(index + 1));
+        save(&e, &Key::Profile(owner.clone()), &index);
         save(&e, &Key::Member(index), &owner);
-        CreditsClient::new(&e, &token(&e).address).mint(&owner, &ALLOCATION);
+        CreditsClient::new(&e, &token_address(&e)).mint(&owner, &ALLOCATION);
         Registered { account: owner }.publish(&e);
     }
 
@@ -279,8 +313,8 @@ impl PayMVC {
     /// Pays the request from `payer` to the requester and marks it Paid.
     pub fn approve(e: Env, payer: Address, from: Address, operation: BytesN<32>) {
         let record = pending(&e, &payer, &from, &operation);
-        // The requester receives credits, so their profile stays live too.
-        keep(&e, Some(&Key::Profile(from.clone())));
+        // The requester receives credits, so they stay live and listed too.
+        keep_profile(&e, &from);
         token(&e).transfer(&payer, &from, &record.amount);
         finish(&e, record, State::Paid);
     }

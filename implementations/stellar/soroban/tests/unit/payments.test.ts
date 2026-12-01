@@ -1,5 +1,11 @@
-import { beforeEach, expect, it, vi } from "vitest";
-import { Address, Keypair, nativeToScVal, xdr } from "@stellar/stellar-sdk";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  Address,
+  Keypair,
+  nativeToScVal,
+  StrKey,
+  xdr,
+} from "@stellar/stellar-sdk";
 import { Buffer } from "buffer";
 import { parseDeployment } from "../../src/chain/config";
 import { simulationError } from "../../src/chain/errors";
@@ -52,7 +58,7 @@ vi.mock("../../src/chain/transactions", async (original) => ({
   readContract: mocks.read,
   transact: mocks.transact,
 }));
-const { fundingBudget, payments, readContacts } =
+const { fundingBudget, payments, readContacts, verifyDeployment } =
   await import("../../src/chain/payments");
 
 const c = parseDeployment({
@@ -199,4 +205,44 @@ it("reports a failed funding read instead of an unfunded account", async () => {
   await expect(fundingBudget(c, Keypair.random().publicKey())).rejects.toThrow(
     "Could not check XLM funding",
   );
+});
+
+describe("deployment verification", () => {
+  /** A deployment with its own contract ID, so no earlier check is cached. */
+  const fresh = () =>
+    parseDeployment({
+      ...c,
+      contract: StrKey.encodeContract(
+        Buffer.from(Keypair.random().rawPublicKey()),
+      ),
+    });
+  /** The token address and the decimals that the contracts report. */
+  const reads = (token: string, decimals: number) =>
+    mocks.read.mockImplementation(
+      async (_c: unknown, _source: unknown, _id: unknown, method: string) =>
+        method === "token"
+          ? new Address(token).toScVal()
+          : nativeToScVal(decimals, { type: "u32" }),
+    );
+
+  it("accepts the expected code, token, and decimals", async () => {
+    const d = fresh();
+    reads(d.token, 0);
+    await expect(verifyDeployment(d)).resolves.toBeUndefined();
+  });
+  it("rejects other contract code", async () => {
+    const d = fresh();
+    reads(d.token, 0);
+    mocks.ledger = async () => ({ entries: [] });
+    await expect(verifyDeployment(d)).rejects.toThrow(
+      "Deployment verification failed",
+    );
+  });
+  it("rejects another token or token decimals", async () => {
+    const d = fresh();
+    reads(StrKey.encodeContract(Buffer.alloc(32, 7)), 0);
+    await expect(verifyDeployment(d)).rejects.toThrow("token configuration");
+    reads(d.token, 7);
+    await expect(verifyDeployment(d)).rejects.toThrow("token configuration");
+  });
 });

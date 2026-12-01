@@ -4,8 +4,8 @@
   "rpcUrl": "https://soroban-testnet.stellar.org",
   "horizonUrl": "https://horizon-testnet.stellar.org",
   "faucetUrl": "https://friendbot.stellar.org",
-  "contract": "CCIDNV6ZXJHZOSVKVZ5IIIGWJSQMUNEQCIHO4MPSLCDPVZZ6N6VRDFPP",
-  "token": "CCEJOPURICNIRYITEKKBPSFLUJATYFD3TBDSPGJL37EIZZOE52ENELOM",
-  "codeHash": "65710672db61025b8856777a68846cdc5f77967f1638dc4027e7e8726b9bd439",
-  "tokenHash": "b29f31de63fe02e437e1869beadfee776f34ca35b6ed1dd85473739cb92b5f34"
+  "contract": "CAOFT7BTYV2JQEJKVYYSTYCAPEECSIGYCXNSSPQQ53VHYLH3RUHMSJK5",
+  "token": "CCBXGHOYLAWYXZ3SIALHXEGAVJFJD6MPL5JFJ3EDSEGGA43RA6LX76VF",
+  "codeHash": "9808156bbd52f42968d9de22ec0375fef05765209a6b5aeeb4091b51a67b56bd",
+  "tokenHash": "36e089d9da243429e26eb79dcf405914327ddfb6b452c8d5fcdcda55ccef1ff1"
 }
