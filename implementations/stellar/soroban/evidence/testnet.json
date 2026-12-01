@@ -3,12 +3,12 @@
   "implementation": "stellar-soroban",
   "network": "testnet",
   "deployment": {
-    "contract": "CCIDNV6ZXJHZOSVKVZ5IIIGWJSQMUNEQCIHO4MPSLCDPVZZ6N6VRDFPP",
-    "token": "CCEJOPURICNIRYITEKKBPSFLUJATYFD3TBDSPGJL37EIZZOE52ENELOM"
+    "contract": "CAMDBNDDC67RETTHV3LADYDS5DD2TDJCHVVPA3LUGOJ5KI4ECMZGRPTO",
+    "token": "CCABQMUKMHHKL44U3A7YOBCIYGHY3AL6IHKJ3NDKQ6XHDVMCABBY56EU"
   },
   "chain": {
-    "revision": "ccdfdd7d2211b011e573abdfe7dd9d60d9d2bc60",
-    "date": "2026-11-20T02:06:42.851Z",
+    "revision": "b1fc61474ab1bab8b86a3ee8df05ada1bdb2dee9",
+    "date": "2026-12-01T22:02:12.609Z",
     "result": "passed",
     "balances": {
       "a": "85",
@@ -21,158 +21,44 @@
     "transactions": [
       {
         "step": "register-a",
-        "hash": "d96f9f71d08c598182a2eb30f4dae7dffef32a18f8425cda2bba07728fd35bb4"
+        "hash": "35da328f1ec67df6ec58594704b0b57004771416bfb01f9592d633971b06a29c"
       },
       {
         "step": "register-b",
-        "hash": "a2364e44727695b1bf0da38e536d521512cbd302637136c6a96a579c0ddca7db"
+        "hash": "063f98dfc856358c58e79169c674f7e6c45d7c47d05077f48d9e5bd3f966039a"
       },
       {
         "step": "send-7",
-        "hash": "3435202e0986134b61f8b824ef9cea069cc52d1ee767a3941c01f1a98ce21ab4"
+        "hash": "f43192df9be237636a2de0617678e5b2a7ad821d6c25ce93f8ac751844b6da22"
       },
       {
         "step": "request-20",
-        "hash": "79c095c8c57a36bc42dd81645c16f89151438ff54ac8136bce76047cf634f885"
+        "hash": "8e6a1c48899b373597a7b0b6d534cc737540a1247d69bbcd3d77008a93d8aa49"
       },
       {
         "step": "approve-20",
-        "hash": "6c9150852a535c02d4065d71b883e706a35cbf0ceeb71f4c0f86c590e7bdf68a"
+        "hash": "1a1dac7730a3778aa22998baab226ac745207820b51da858e25a959a0e20efbf"
       },
       {
         "step": "request-5",
-        "hash": "aa55b8580d5eee07d5ed146103b3101f4193d3ac682f97c1085d2e9e99dc6c00"
+        "hash": "7ddd3c35e8dc6137a375d1dcdbf9d970ef8669da1a74e107ceaf475d340f74d8"
       },
       {
         "step": "decline-5",
-        "hash": "ef1796236cdaf2203ee40aeb29b5d7fa7efe2f13480e56022932b3097859f372"
+        "hash": "e8ebcfd86b9d58385095b2044e055f01bf58853352ec96f72b8ea83cfeb94c1d"
       },
       {
         "step": "request-9",
-        "hash": "d121d75eb623fb025f316b27bb32a9d9473f13ff0f3bedd901f20ded8f725d02"
+        "hash": "f06209985942898eb13b3ff7987f6a530fc3d3974de32c8dfc60d4ede3e113cc"
       },
       {
         "step": "approve-9",
-        "hash": "086c01159558552ed9deb3f979fee26536b774419834e6f542e9c73c90aa4326"
+        "hash": "ba375253e870b21ce5498ba3e37779f0017d4cf8e7f178dee18ef15adb053ccc"
       },
       {
         "step": "external-transfer-3",
-        "hash": "8449075df3fcfb9988fd9163f108a6c0ea05abd6151158328d97d1761a3aaa1d"
+        "hash": "d4dcda83014a7e0df010332d58442e7b48de3f4debe18b4b0bc49a6925dbc43b"
       }
     ]
-  },
-  "browser": [
-    {
-      "revision": "ccdfdd7d2211b011e573abdfe7dd9d60d9d2bc60",
-      "date": "2026-11-20T02:07:48.216Z",
-      "viewport": "desktop",
-      "result": "passed",
-      "balances": {
-        "a": "85",
-        "b": "115"
-      },
-      "activity": {
-        "a": 4,
-        "b": 4
-      },
-      "transactions": [
-        {
-          "step": "register-a",
-          "hash": "feddfc5390c88b6d1e4659c49bd28a00673092d0401d3ea4c4a7b716a01376fb"
-        },
-        {
-          "step": "register-b",
-          "hash": "d029d7ed4d45d90916a7f951bb95416bd1351757a4d00c923585792a1013c30f"
-        },
-        {
-          "step": "send-7",
-          "hash": "9f6794e2352fdafd2247159a7dd9efd51874728892e8b28b5fa4c5727cadd803"
-        },
-        {
-          "step": "request-20",
-          "hash": "d4fa00e9feff2ed948379eccf814a5dca8bda395ff9d11cbb7ffdb8026bc0cea"
-        },
-        {
-          "step": "approve-20",
-          "hash": "21c03f3b4d50c6dfae9af599508420dc292af57904052c883b17168cf4c47f5a"
-        },
-        {
-          "step": "request-5",
-          "hash": "58c971d673c7f00ace19383e62b9eaa9054045685465aa63ae6f1dcbedcb1b3d"
-        },
-        {
-          "step": "decline-5",
-          "hash": "5e4084b1e23be9a490e0240c1adc30119ca154e2a2c97bfbe30e782581c768ec"
-        },
-        {
-          "step": "request-9",
-          "hash": "25730046fd62a644eda100e9e56fa83160043eeadf7a447d78286b7f65b4ace2"
-        },
-        {
-          "step": "approve-9",
-          "hash": "12a3d16a9b926c5c4a6bbc05d8379fb67856e463bbad7704c010a85a1dde9d26"
-        },
-        {
-          "step": "external-transfer-3",
-          "hash": "df1a3f6fe8c6b662ae46e2e980205f23f43a649c11b227700fbc8bf9224c6b1c"
-        }
-      ]
-    },
-    {
-      "revision": "ccdfdd7d2211b011e573abdfe7dd9d60d9d2bc60",
-      "date": "2026-11-20T02:08:48.639Z",
-      "viewport": "mobile",
-      "result": "passed",
-      "balances": {
-        "a": "85",
-        "b": "115"
-      },
-      "activity": {
-        "a": 4,
-        "b": 4
-      },
-      "transactions": [
-        {
-          "step": "register-a",
-          "hash": "c63d9461a27a19ea10e0895c85992a8e1d5ffa50048d0c1e93c0e15a634fb116"
-        },
-        {
-          "step": "register-b",
-          "hash": "e2f77905d1fc36a9e21c9e196a440e5541c2953d716af77f2cea786fa34fffb9"
-        },
-        {
-          "step": "send-7",
-          "hash": "f557908489b02571c12974bd602d02e3ba0b04b2bbf278afe7526b82f11e7ddb"
-        },
-        {
-          "step": "request-20",
-          "hash": "c53c241a63b80b93b2ea0a85a69b3ecef766239fc94a5fb53cfe8c91adb256be"
-        },
-        {
-          "step": "approve-20",
-          "hash": "1c02dee16dba62475c21866133b51f9eb8c9516a5a59bc3b26ab4dfe7c50bbbe"
-        },
-        {
-          "step": "request-5",
-          "hash": "ac6f2eadd8fae416386d872b2611a1a68b06041977d158fa523b04b07130a8a4"
-        },
-        {
-          "step": "decline-5",
-          "hash": "9aed25239c0fd60af5d91070b05b38b4e5b37adaed48fbbd6039490b2e4c6b11"
-        },
-        {
-          "step": "request-9",
-          "hash": "64cbb534006539ba8efafd3487263fceb2c54074c5d631e0e38f0b25aee989b2"
-        },
-        {
-          "step": "approve-9",
-          "hash": "527d925045d74cb81fbb483dfe65cd5e256586647a638a64023abbb58ab63e80"
-        },
-        {
-          "step": "external-transfer-3",
-          "hash": "7a0e84eb213f4b4d01a3d50a4478fcdd235615bfe5ce5bb0a744a9e7934b37d2"
-        }
-      ]
-    }
-  ]
+  }
 }
