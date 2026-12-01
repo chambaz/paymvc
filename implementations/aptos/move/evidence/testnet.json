@@ -68,5 +68,135 @@
         "hash": "0x6ecc8b4074b25be0fb499be1afb410f33b8b88484161f26ffb3037b9c1a14a7c"
       }
     ]
-  }
+  },
+  "browser": [
+    {
+      "revision": "e86dad6246864234faeb6f1a8f963af50cba882f",
+      "date": "2026-12-01T23:43:43.356Z",
+      "result": "passed",
+      "balances": {
+        "a": "85",
+        "b": "115"
+      },
+      "activity": {
+        "a": 4,
+        "b": 4
+      },
+      "transactions": [
+        {
+          "step": "fund-a",
+          "hash": "0x08196c785038cad87926f616e03dcb0524f1cfa4d7795ade794049aa495ab3f6"
+        },
+        {
+          "step": "register-a",
+          "hash": "0x335162b58ad0c667ad5e5cb5db5423c057b2dd9a8f7268d74169ef3d0e219858"
+        },
+        {
+          "step": "fund-b",
+          "hash": "0xd3573d35614a6de4637365c5244927ff14f933db33d623147ba857d997b76147"
+        },
+        {
+          "step": "register-b",
+          "hash": "0x8433f7205f30f8703743070a49181ea3fd26ae9549b4dd5f2715655a331a696e"
+        },
+        {
+          "step": "send7",
+          "hash": "0x3f7409fc3bb0f21bcf18d610b75a247712fb5b06d6eae7eedb4061ccc1f6778c"
+        },
+        {
+          "step": "request20",
+          "hash": "0x4540844c7f85bf84b08cf5f99d0e7546e03af0a4671ebb5fbec3924956cdb9d4"
+        },
+        {
+          "step": "approve20",
+          "hash": "0x70bc0e5552c391d0a0d722172e9bbf2b13dff5cecca85eb8916f1d9bf3bf7f2a"
+        },
+        {
+          "step": "request5",
+          "hash": "0x40f4ac68f7f8a5cd255ca12b6e8f9ee055973b3026012a95da651e7924aeac48"
+        },
+        {
+          "step": "decline5",
+          "hash": "0xffc2cc1d96c7b5bc00b8bac88d52fc3777539277c0d37882c50e82efe068307f"
+        },
+        {
+          "step": "request9",
+          "hash": "0xd8cba681bfdf5ba23d3b7ed300ee72f0a8d818fdd68567964fe482a0545fcef2"
+        },
+        {
+          "step": "approve9",
+          "hash": "0x595eaf17566b6cd6b13f7974aaac7b3807a9f7324bbc72374be4894b4336ce82"
+        },
+        {
+          "step": "external3",
+          "hash": "0x658004f1361ab635539b52ce41b1c69c42f6696c8840d16ae231fe2f2dd0ad53"
+        }
+      ],
+      "viewport": "desktop"
+    },
+    {
+      "revision": "e86dad6246864234faeb6f1a8f963af50cba882f",
+      "date": "2026-12-01T23:44:04.191Z",
+      "result": "passed",
+      "balances": {
+        "a": "85",
+        "b": "115"
+      },
+      "activity": {
+        "a": 4,
+        "b": 4
+      },
+      "transactions": [
+        {
+          "step": "fund-a",
+          "hash": "0xbb8bbd7f23e3918dc4801769a813bb57920510b1df973abedcfc2ef12bec916f"
+        },
+        {
+          "step": "register-a",
+          "hash": "0xa9b68011bef87add077ac30d56f2eddb0689b0141fbc7adf44494b21d50a804d"
+        },
+        {
+          "step": "fund-b",
+          "hash": "0xd51a05eb6663c82b32acccecf81016a68d8cc467e6f4fd2e40f2b35df7c6bec7"
+        },
+        {
+          "step": "register-b",
+          "hash": "0xb04088b7660263828690d5d2bd8746a6ecadc736bbff80ed018df6f31d529c1d"
+        },
+        {
+          "step": "send7",
+          "hash": "0xf635804c2485fdea571c1f193c6ac2cdfa6bc8f471a9356452d73e429b3de364"
+        },
+        {
+          "step": "request20",
+          "hash": "0x0aa9edc94bff7c38568b7328dbfbaf3fcd883153ea33f3e9372db14439c8ea3b"
+        },
+        {
+          "step": "approve20",
+          "hash": "0x817115f43943182f0de9678a72247031b05ff363ca7b664bef7e7c2fd493ed93"
+        },
+        {
+          "step": "request5",
+          "hash": "0xf2f8ee69281ff94d321ec0f817205f529b46aa3d442ba58b892ebc2438197b3b"
+        },
+        {
+          "step": "decline5",
+          "hash": "0x298c227c8f60355d63d8da3328878ee4e6f8b42bf4602b1e19d4cd080a145095"
+        },
+        {
+          "step": "request9",
+          "hash": "0xb662cb4484fbd7f5f5f37e9e7c88c9ff8faa0634cbd218987365de54355fa9fc"
+        },
+        {
+          "step": "approve9",
+          "hash": "0x584219fc8e4622a1d5ecc502a09c64064757f598e67d7a8f0d53e8390af61bce"
+        },
+        {
+          "step": "external3",
+          "hash": "0x45cf2fba48f3b5ce8319222833de0666c43f3d100aed6ae6edd9944dcc298889"
+        }
+      ],
+      "viewport": "mobile"
+    }
+  ]
 }
