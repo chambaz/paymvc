@@ -1,8 +1,11 @@
+extern crate alloc;
+
 use super::*;
 use soroban_sdk::{
-    Event, IntoVal,
+    Event, IntoVal, Symbol,
     testutils::{
-        Address as _, Events, Ledger, MockAuth, MockAuthInvoke,
+        Address as _, AuthorizedFunction, AuthorizedInvocation, Events, Ledger, MockAuth,
+        MockAuthInvoke,
         storage::{Instance, Persistent},
     },
 };
@@ -489,6 +492,7 @@ fn events_describe_each_change() {
         d.env.events().all().filter_by_contract(&d.app),
         [Resolved {
             from: a.clone(),
+            to: b.clone(),
             operation: d.op(1),
             state: State::Declined,
         }
@@ -520,6 +524,9 @@ fn payments_keep_both_profiles_and_their_records_live() {
     d.client().send(a, b, &1, &d.op(1));
     assert!(ttl(&Key::Profile(b.clone())) >= TTL / 2);
     assert!(ttl(&Key::Profile(a.clone())) >= TTL / 2);
+    // Their directory entries stay live with their profiles.
+    assert!(ttl(&Key::Member(0)) >= TTL / 2);
+    assert!(ttl(&Key::Member(1)) >= TTL / 2);
     assert!(ttl(&Key::Entry(a.clone(), d.op(1))) >= TTL / 2);
     assert!(ttl(&Key::Activity(b.clone(), 0)) >= TTL / 2);
     // Approving a request also extends the requester's profile.
@@ -530,4 +537,111 @@ fn payments_keep_both_profiles_and_their_records_live() {
     assert!(ttl(&Key::Profile(a.clone())) < TTL / 2);
     d.client().approve(b, a, &d.op(2));
     assert!(ttl(&Key::Profile(a.clone())) >= TTL / 2);
+}
+
+/// One signature from the sender covers the PayMVC call and the token transfer
+/// inside it: the token's `require_auth` is satisfied by the same auth tree.
+#[test]
+fn one_signature_authorizes_the_payment_and_its_token_transfer() {
+    let d = Demo::new();
+    d.register();
+    let (a, b) = (&d.users[0], &d.users[1]);
+    let op = d.op(1);
+    let transfer = MockAuthInvoke {
+        contract: &d.token,
+        fn_name: "transfer",
+        args: (a, b, 7_i128).into_val(&d.env),
+        sub_invokes: &[],
+    };
+    d.client()
+        .mock_auths(&[MockAuth {
+            address: a,
+            invoke: &MockAuthInvoke {
+                contract: &d.app,
+                fn_name: "send",
+                args: (a, b, 7_i128, &op).into_val(&d.env),
+                sub_invokes: &[transfer],
+            },
+        }])
+        .send(a, b, &7, &op);
+    assert_eq!(
+        d.env.auths(),
+        [(
+            a.clone(),
+            AuthorizedInvocation {
+                function: AuthorizedFunction::Contract((
+                    d.app.clone(),
+                    Symbol::new(&d.env, "send"),
+                    (a, b, 7_i128, &op).into_val(&d.env),
+                )),
+                sub_invocations: alloc::vec![AuthorizedInvocation {
+                    function: AuthorizedFunction::Contract((
+                        d.token.clone(),
+                        Symbol::new(&d.env, "transfer"),
+                        (a, b, 7_i128).into_val(&d.env),
+                    )),
+                    sub_invocations: alloc::vec![],
+                }],
+            },
+        )]
+    );
+    assert_eq!(d.credits().balance(b), 107);
+}
+
+/// A signature that covers only the PayMVC call cannot move the sender's credits.
+#[test]
+fn a_signature_without_the_token_transfer_cannot_pay() {
+    let d = Demo::new();
+    d.register();
+    let (a, b) = (&d.users[0], &d.users[1]);
+    let op = d.op(1);
+    let result = d
+        .client()
+        .mock_auths(&[MockAuth {
+            address: a,
+            invoke: &MockAuthInvoke {
+                contract: &d.app,
+                fn_name: "send",
+                args: (a, b, 7_i128, &op).into_val(&d.env),
+                sub_invokes: &[],
+            },
+        }])
+        .try_send(a, b, &7, &op);
+    assert!(result.is_err());
+    assert_eq!(d.credits().balance(a), 100);
+    assert_eq!(d.client().entry(a, &op), None);
+}
+
+/// The directory counter is persistent, so a registration never writes the
+/// instance entry that every call reads.
+#[test]
+fn registration_writes_the_counter_outside_the_instance() {
+    let d = Demo::new();
+    d.register();
+    d.env.as_contract(&d.app, || {
+        assert!(!d.env.storage().instance().has(&Key::ProfileCount));
+        assert_eq!(
+            d.env.storage().persistent().get(&Key::ProfileCount),
+            Some(6_u64)
+        );
+        assert_eq!(
+            d.env
+                .storage()
+                .persistent()
+                .get(&Key::Profile(d.users[2].clone())),
+            Some(2_u64)
+        );
+    });
+}
+
+/// An archived profile is never read as absent: registering again fails
+/// instead of allocating twice.
+#[test]
+fn an_archived_profile_cannot_register_again() {
+    let d = Demo::new();
+    d.register();
+    d.env
+        .ledger()
+        .with_mut(|ledger| ledger.sequence_number += TTL + 1);
+    assert!(d.client().try_register(&d.users[0]).is_err());
 }

@@ -9,6 +9,9 @@ use soroban_sdk::{
 };
 use soroban_token_sdk::events;
 
+/// The longest lifetime, in ledgers (about 30 days), that writes extend entries to.
+const TTL: u32 = 518_400;
+
 #[contracttype]
 #[derive(Clone)]
 enum Key {
@@ -40,7 +43,7 @@ pub enum Error {
 /// Extends the contract instance and, when given, one persistent entry.
 /// Only writes call this: reads are simulations, so an extension would not persist.
 fn keep(e: &Env, key: Option<&Key>) {
-    let ttl = e.storage().max_ttl().min(518_400);
+    let ttl = e.storage().max_ttl().min(TTL);
     e.storage().instance().extend_ttl(ttl / 2, ttl);
     if let Some(key) = key {
         e.storage().persistent().extend_ttl(key, ttl / 2, ttl);

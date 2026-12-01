@@ -102,6 +102,24 @@ fn approval_cannot_outlive_the_network_maximum() {
 }
 
 #[test]
+fn a_positive_approval_cannot_end_in_the_past() {
+    let e = Env::default();
+    let owner = Address::generate(&e);
+    let spender = Address::generate(&e);
+    let id = e.register(Credits, (&owner,));
+    let c = CreditsClient::new(&e, &id);
+    e.mock_all_auths();
+    e.ledger().with_mut(|ledger| ledger.sequence_number = 100);
+    assert_eq!(
+        c.try_approve(&owner, &spender, &10, &99),
+        Err(Ok(Error::InvalidExpiry.into()))
+    );
+    // Clearing an allowance may name any past ledger.
+    c.approve(&owner, &spender, &0, &99);
+    assert_eq!(c.allowance(&owner, &spender), 0);
+}
+
+#[test]
 fn burns_and_muxed_transfers_change_balances_once() {
     let e = Env::default();
     let owner = Address::generate(&e);
