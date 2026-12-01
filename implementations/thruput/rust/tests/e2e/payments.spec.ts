@@ -338,7 +338,14 @@ test.describe("local failure paths", () => {
     const recipient = await registeredContact();
     await startWallet(page);
     for (const scheme of ["light", "dark"] as const) {
+      // Reload so the page renders in the new scheme before the audit, rather
+      // than auditing while the theme listener switches it.
       await page.emulateMedia({ colorScheme: scheme });
+      await page.reload();
+      await expect(page.getByTestId("balance")).toHaveText("100");
+      await expect(page.locator("html")).toHaveClass(
+        scheme === "dark" ? /\bdark\b/ : /^(?!.*\bdark\b)/,
+      );
       const results = await new AxeBuilder({ page }).analyze();
       expect(results.violations).toEqual([]);
     }
