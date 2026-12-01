@@ -4,10 +4,13 @@
 mod tests;
 
 use soroban_sdk::{
-    Address, Env, MuxedAddress, String, contract, contracterror, contractimpl, contracttype,
-    panic_with_error, token::TokenInterface,
+    Address, Env, MuxedAddress, String, contract, contracterror, contractimpl, contractmeta,
+    contracttype, panic_with_error, token::TokenInterface,
 };
 use soroban_token_sdk::events;
+
+/// The longest lifetime, in ledgers (about 30 days), that writes extend entries to.
+const TTL: u32 = 518_400;
 
 #[contracttype]
 #[derive(Clone)]
@@ -40,7 +43,7 @@ pub enum Error {
 /// Extends the contract instance and, when given, one persistent entry.
 /// Only writes call this: reads are simulations, so an extension would not persist.
 fn keep(e: &Env, key: Option<&Key>) {
-    let ttl = e.storage().max_ttl().min(518_400);
+    let ttl = e.storage().max_ttl().min(TTL);
     e.storage().instance().extend_ttl(ttl / 2, ttl);
     if let Some(key) = key {
         e.storage().persistent().extend_ttl(key, ttl / 2, ttl);
@@ -114,6 +117,10 @@ fn spend_allowance(e: &Env, from: &Address, spender: &Address, amount: i128) {
             .set(&Key::Allowance(from.clone(), spender.clone()), &value);
     }
 }
+
+// SEP-55 metadata: the source repository. An explorer shows a build as verified
+// only with a build attestation from the SEP-55 workflow.
+contractmeta!(key = "source_repo", val = "github:chambaz/paymvc");
 
 #[contract]
 pub struct Credits;

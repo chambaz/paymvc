@@ -12,6 +12,10 @@ const contractErrors: Record<number, string> = {
   101: "Not enough demo credits. No payment was completed.",
 };
 
+/** The message for a contract error code, if the app knows it. */
+export const contractError = (code: number): string | undefined =>
+  contractErrors[code];
+
 /**
  * The message for a failed simulation. Nothing was signed, so nothing changed. The RPC
  * reports a contract error as `Error(Contract, #code)`.
@@ -19,7 +23,7 @@ const contractErrors: Record<number, string> = {
 export function simulationError(detail: string) {
   const code = /Error\(Contract, #(\d+)\)/.exec(detail)?.[1];
   return (
-    (code && contractErrors[Number(code)]) ??
+    (code && contractError(Number(code))) ??
     "The contract could not prepare this step. Check credits and XLM funding, then retry."
   );
 }
