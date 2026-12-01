@@ -33,6 +33,10 @@ const config = parseDeployment({
   program: PAYMVC_PROGRAM_ADDRESS,
   genesisHash: await client.getGenesisHash().send(),
   faucetUrl: "https://faucet.solana.com",
+  // The deploy script checks that the deployed program hashes like the local build.
+  ...(process.env.PROGRAM_HASH
+    ? { programHash: process.env.PROGRAM_HASH }
+    : {}),
 });
 const deployer = await createKeyPairSignerFromBytes(
   new Uint8Array(JSON.parse(readFileSync(".local/deployer.json", "utf8"))),

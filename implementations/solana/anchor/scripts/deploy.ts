@@ -79,7 +79,26 @@ if (deployed?.executable) {
     { stdio: "inherit" },
   );
 }
+// Bind the record to the code: the deployed program must hash like the local build.
+// `solana-verify` takes the RPC on its command line, so it uses the public endpoint.
+const hash = (args: string[]) =>
+  execFileSync("solana-verify", args, { encoding: "utf8" })
+    .trim()
+    .split("\n")
+    .at(-1)!;
+const programHash = hash(["get-executable-hash", "target/deploy/paymvc.so"]);
+const deployedHash = hash([
+  "get-program-hash",
+  "--url",
+  "https://api.devnet.solana.com",
+  PAYMVC_PROGRAM_ADDRESS,
+]);
+if (deployedHash !== programHash)
+  throw new Error(
+    `The deployed program hash ${deployedHash} differs from the local build ${programHash}.`,
+  );
+console.log(`Program hash: ${programHash}`);
 execFileSync("npx", ["tsx", "scripts/initialize.ts"], {
   stdio: "inherit",
-  env: { ...process.env, RPC_URL: url },
+  env: { ...process.env, RPC_URL: url, PROGRAM_HASH: programHash },
 });
