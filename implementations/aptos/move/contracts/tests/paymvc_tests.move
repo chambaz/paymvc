@@ -344,9 +344,9 @@ module paymvc::paymvc_tests {
         decline(a, @0xa, op(1));
     }
 
-    /// Pages across five accounts stay in registration order, and a registration
-    /// between two page reads only appends.
     #[test(publisher = @paymvc, a = @0xa, b = @0xb, c = @0xc, d = @0xd, e = @0xe, f = @0xf)]
+    /// Pages across six accounts stay in registration order, and a registration
+    /// between two page reads only appends.
     fun directory_pages_across_many_accounts(
         publisher: &signer, a: &signer, b: &signer, c: &signer, d: &signer, e: &signer, f: &signer
     ) {

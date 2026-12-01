@@ -72,8 +72,14 @@ export async function view(
     })
   )[0];
 }
-const registered = async (c: Deployment, account: string) =>
-  z.boolean().parse(await view(c, "paymvc::registered", [account]));
+const registered = async (
+  c: Deployment,
+  account: string,
+  ledgerVersion?: bigint,
+) =>
+  z
+    .boolean()
+    .parse(await view(c, "paymvc::registered", [account], ledgerVersion));
 /** The entry `(from, operation)`, or undefined if it does not exist. */
 export async function readEntry(
   c: Deployment,
@@ -332,7 +338,7 @@ export function payments(
           progress,
           "setup:register",
           (ledger) => buildCall(c, s, ledger, "register"),
-          async () => !(await registered(c, owner)),
+          async (version) => !(await registered(c, owner, version)),
         );
         if (!(await registered(c, owner))) throw new ResultPending();
       }
@@ -412,7 +418,7 @@ export function payments(
               : [key.from, operationBytes(key.operation)],
           );
         },
-        async () => !(await check()),
+        async (version) => !(await check(version)),
       );
       const committed = s.journal[label]?.committedVersion;
       if (!(await check(committed ? BigInt(committed) : undefined)))

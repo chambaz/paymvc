@@ -91,7 +91,6 @@ function savedSend(s: Session, label: string) {
   s.journal[label] = {
     raw: Hex.fromHexInput(generateSignedTransaction(signed)).toString(),
     hash: generateUserTransactionHash(signed),
-    preparedVersion: "10",
     confirmed: false,
   };
 }
