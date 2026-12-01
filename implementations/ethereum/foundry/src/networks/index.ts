@@ -30,6 +30,10 @@ export const networks = {
     // Sepolia prices new storage far above other networks: a send uses about 0.95M gas and a
     // request about 0.6M (measured November 2026). One user's scenario stays under 2.5M.
     fundingGas: 5_000_000n,
+    // A block every 12 seconds. A receipt in the latest block counts; a reorganization
+    // that drops it leaves the effect absent, and recovery checks state again.
+    confirmation: "latest",
+    pollingInterval: 2_000,
   },
   base: {
     name: "Base",
@@ -42,6 +46,9 @@ export const networks = {
     // Base Sepolia fees are low, so a smaller reserve covers the demo.
     fundingMinimum: "0.00005",
     fundingGas: 1_500_000n,
+    // The sequencer orders transactions and seals a block every 200 ms.
+    confirmation: "latest",
+    pollingInterval: 1_000,
   },
   monad: {
     name: "Monad",
@@ -54,6 +61,9 @@ export const networks = {
     fundingMinimum: "0.0005",
     // Monad charges the gas limit, not the gas used.
     fundingGas: 1_500_000n,
+    // Monad's `latest` block is only proposed. `safe` is a block that validators voted for.
+    confirmation: "safe",
+    pollingInterval: 1_000,
   },
   robinhood: {
     name: "Robinhood",
@@ -65,6 +75,9 @@ export const networks = {
     port: 5187,
     fundingMinimum: "0.0005",
     fundingGas: 1_500_000n,
+    // An Arbitrum chain: the sequencer orders transactions, as on Base.
+    confirmation: "latest",
+    pollingInterval: 1_000,
   },
 } as const;
 
@@ -103,9 +116,14 @@ const anvil = {
   chain: foundry,
   fundingMinimum: "0.0005",
   fundingGas: 1_500_000n,
+  confirmation: "latest",
+  pollingInterval: 100,
 } as const;
 
-/** The network for a deployment's chain ID: its implementation ID, display label, chain, and funding. */
+/**
+ * The network for a deployment's chain ID: its implementation ID, display label, chain,
+ * funding, the block tag at which a receipt counts, and how often to poll.
+ */
 export function networkFor(chainId: number) {
   if (chainId === anvil.chain.id) return anvil;
   const entry = Object.entries(networks).find(
@@ -119,6 +137,8 @@ export function networkFor(chainId: number) {
     chain: network.chain,
     fundingMinimum: network.fundingMinimum,
     fundingGas: network.fundingGas,
+    confirmation: network.confirmation,
+    pollingInterval: network.pollingInterval,
   };
 }
 

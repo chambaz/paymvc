@@ -64,6 +64,8 @@ beforeEach(async () => {
   mocks.receipt.mockRejectedValue(noReceipt());
   mocks.count.mockResolvedValue(NONCE);
   mocks.block.mockResolvedValue({ baseFeePerGas: 1n });
+  // The saved fees match the current estimate, so a retry keeps the saved bytes.
+  mocks.fees.mockResolvedValue({ maxFeePerGas: 10n, maxPriorityFeePerGas: 1n });
   session = newSession(config);
   raw = await privateKeyToAccount(session.key).signTransaction({
     chainId: config.chainId,
@@ -175,8 +177,21 @@ it("allows a new attempt once another transaction has used the nonce", async () 
   mocks.count.mockResolvedValue(NONCE + 1);
   await expect(run()).rejects.toBeInstanceOf(ReplacedTransaction);
   expect(session.journal.send).toBeUndefined();
-  // The nonce was read twice, so one lagging node cannot prove replacement alone.
-  expect(mocks.count).toHaveBeenCalledTimes(2);
+  // Replacement needs the nonce used at a finalized block, not only at the latest one.
+  expect(mocks.count).toHaveBeenLastCalledWith(
+    expect.objectContaining({ blockTag: "finalized" }),
+  );
+});
+
+it("keeps the saved bytes while the nonce is used only in recent blocks", async () => {
+  // A node can return no receipt for a mined transaction. Until the nonce is used at a
+  // finalized block, the missing receipt proves nothing.
+  mocks.broadcast.mockRejectedValue(new Error("nonce too low"));
+  mocks.count.mockImplementation(async ({ blockTag }) =>
+    blockTag === "finalized" ? NONCE : NONCE + 1,
+  );
+  await expect(run()).rejects.toBeInstanceOf(UnknownOutcome);
+  expect(session.journal.send!.raw).toBe(raw);
 });
 
 it("keeps the saved bytes while the nonce is unused", async () => {
@@ -218,6 +233,35 @@ it("does not accept a receipt for another transaction", async () => {
   expect(session.journal.send!.confirmed).toBe(false);
   mocks.count.mockResolvedValue(NONCE + 1);
   await expect(run()).rejects.toBeInstanceOf(ReplacedTransaction);
+});
+
+it("signs a higher-fee version when the priority fee is below the current estimate", async () => {
+  mocks.fees.mockResolvedValue({ maxFeePerGas: 10n, maxPriorityFeePerGas: 3n });
+  mocks.wait.mockImplementation(async () => success(hash));
+  await run();
+  const next = parseTransaction(session.journal.send!.raw);
+  expect(next.nonce).toBe(NONCE);
+  expect(next.maxPriorityFeePerGas).toBe(3n);
+  expect(next.maxFeePerGas).toBe(12n);
+});
+
+it("on Monad, counts a receipt only once the safe block includes it", async () => {
+  const monad = { ...config, chainId: 10143 as const };
+  mocks.receipt.mockResolvedValue({ ...success(), blockNumber: 10n });
+  mocks.block
+    .mockResolvedValueOnce({ number: 9n })
+    .mockResolvedValueOnce({ number: 10n });
+  await transact(
+    monad,
+    session,
+    () => {},
+    () => {},
+    "send",
+    config.address,
+  );
+  expect(mocks.block).toHaveBeenCalledWith({ blockTag: "safe" });
+  expect(mocks.block).toHaveBeenCalledTimes(2);
+  expect(session.journal.send!.confirmed).toBe(true);
 });
 
 it("signs a higher-fee version with the same nonce when the fee cap is too low", async () => {

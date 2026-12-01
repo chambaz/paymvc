@@ -236,12 +236,7 @@ export function payments(
                 args: [recipient, amount, operation],
               }),
         );
-        entry = await readEntry(
-          config,
-          owner,
-          operation,
-          receipt.blockNumber,
-        );
+        entry = await readEntry(config, owner, operation, receipt.blockNumber);
         if (!entry) throw new ResultPending();
       } else if (session.journal[operation]) await tx(operation, () => "0x");
       if (
