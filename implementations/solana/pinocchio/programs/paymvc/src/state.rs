@@ -219,3 +219,14 @@ impl Activity {
         u64::from_le_bytes(self.page)
     }
 }
+
+// The `Layout` safety argument needs alignment 1 and no padding. A field with a larger
+// alignment, such as a `u64`, fails the build here.
+const _: () = {
+    use core::mem::{align_of, size_of};
+    assert!(align_of::<Directory>() == 1 && size_of::<Directory>() == 9);
+    assert!(align_of::<Profile>() == 1 && size_of::<Profile>() == 41);
+    assert!(align_of::<Members>() == 1 && size_of::<Members>() == 1_033);
+    assert!(align_of::<Entry>() == 1 && size_of::<Entry>() == 107);
+    assert!(align_of::<Activity>() == 1 && size_of::<Activity>() == 1_065);
+};

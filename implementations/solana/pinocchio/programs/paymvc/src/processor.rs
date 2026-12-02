@@ -8,8 +8,8 @@
 //! 3. New program accounts: the address must be the canonical PDA of its seeds. The
 //!    canonical bump makes the address unique, so an existing account blocks a second one.
 //! 4. Token accounts: the token program owns them, and they hold the demo mint and
-//!    belong to the expected owner. An account that receives credits must also be the
-//!    owner's associated token account, the account whose balance the app shows.
+//!    belong to the expected owner. A payment's recipient account must also be the
+//!    recipient's associated token account, the account whose balance the app shows.
 
 use crate::{
     error::PayError,

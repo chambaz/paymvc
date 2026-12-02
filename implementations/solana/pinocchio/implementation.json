@@ -57,7 +57,8 @@
       "C10": ["invalid_amounts_and_insufficient_funds_roll_back_records"],
       "C11": [
         "another_signer_cannot_create_entries_for_the_owner",
-        "self_payments_and_substituted_token_accounts_fail"
+        "self_payments_and_substituted_token_accounts_fail",
+        "a_delegate_cannot_pay_with_the_owners_credits"
       ],
       "C12": ["self_payments_and_substituted_token_accounts_fail"],
       "C13": ["unregistered_participants_are_rejected"],

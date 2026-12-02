@@ -99,7 +99,18 @@ struct Demo {
     people: [Keypair; 8],
 }
 impl Demo {
+    /// Six registered users. The keys are fixed, so the compute units that the bump
+    /// searches use are the same in every run.
     fn new() -> Self {
+        let mut demo = Self::uninitialized();
+        demo.run(0, demo.initialize_ix(0)).unwrap();
+        for i in 0..6 {
+            demo.register(i).unwrap();
+        }
+        demo
+    }
+    /// The program and eight funded users, before `initialize`.
+    fn uninitialized() -> Self {
         let mut svm = LiteSVM::new();
         svm.add_program(
             ID,
@@ -107,16 +118,11 @@ impl Demo {
                 .expect("Run npm run contracts:build first"),
         )
         .unwrap();
-        let people = std::array::from_fn(|_| Keypair::new());
+        let people = std::array::from_fn(|i| Keypair::new_from_array([i as u8 + 1; 32]));
         for person in &people {
             svm.airdrop(&person.pubkey(), 2_000_000_000).unwrap();
         }
-        let mut demo = Self { svm, people };
-        demo.run(0, demo.initialize_ix(0)).unwrap();
-        for i in 0..6 {
-            demo.register(i).unwrap();
-        }
-        demo
+        Self { svm, people }
     }
     fn key(&self, i: usize) -> Pubkey {
         self.people[i].pubkey()
@@ -911,20 +917,58 @@ fn new_accounts_must_use_the_canonical_bump() {
 
 #[test]
 fn pre_funded_addresses_can_still_be_created() {
-    let mut d = Demo::new();
-    // Anyone can send lamports to an address before the program creates its account.
-    for address in [
-        profile(d.key(6)),
-        entry(d.key(0), 1),
-        activity(d.key(6), 0),
-        members(DIRECTORY_PAGE),
-    ] {
-        let rent = d.svm.minimum_balance_for_rent_exemption(0);
-        d.svm.airdrop(&address, rent).unwrap();
+    // Anyone can send lamports to an address before the program creates its account:
+    // less than its rent, or all of it.
+    let mut d = Demo::uninitialized();
+    let little = d.svm.minimum_balance_for_rent_exemption(0);
+    let full = d.svm.minimum_balance_for_rent_exemption(Directory::LEN);
+    d.svm.airdrop(&DIRECTORY, full).unwrap();
+    d.svm.airdrop(&MINT, little).unwrap();
+    d.run(0, d.initialize_ix(0)).unwrap();
+    for i in 0..6 {
+        d.register(i).unwrap();
     }
+    let full = d.svm.minimum_balance_for_rent_exemption(Profile::LEN);
+    d.svm.airdrop(&profile(d.key(6)), full).unwrap();
+    d.svm.airdrop(&entry(d.key(0), 1), little).unwrap();
+    let full = d.svm.minimum_balance_for_rent_exemption(Activity::LEN);
+    d.svm.airdrop(&activity(d.key(6), 0), full).unwrap();
     d.register(6).unwrap();
     d.send(0, 6, 1, 5).unwrap();
-    assert_eq!((d.balance(6), d.count(6)), (105, 1));
+    assert_eq!((d.balance(6), d.count(6), d.directory()), (105, 1, 7));
+}
+
+#[test]
+fn a_delegate_cannot_pay_with_the_owners_credits() {
+    let mut d = Demo::new();
+    // User 2 makes user 0 a delegate of its credit account. SPL Token would let user 0
+    // move those credits, so only the program's owner check keeps payments to the
+    // payer's own credits.
+    let delegate = token::approve(
+        &TOKEN_ID,
+        &credits(d.key(2)),
+        &d.key(0),
+        &d.key(2),
+        &[],
+        100,
+    )
+    .unwrap();
+    d.run(2, delegate).unwrap();
+    let mut instruction = d.send_ix(0, 1, 1, 5);
+    instruction.accounts[6].pubkey = credits(d.key(2));
+    assert_eq!(
+        error(d.run(0, instruction)),
+        InstructionError::InvalidAccountData
+    );
+    d.request(1, 0, 2, 5).unwrap();
+    let mut instruction = d.approve_ix(0, 1, 2);
+    instruction.accounts[2].pubkey = credits(d.key(2));
+    assert_eq!(
+        error(d.run(0, instruction)),
+        InstructionError::InvalidAccountData
+    );
+    assert_eq!(d.state(1, 2), State::Pending);
+    assert_eq!((d.balance(0), d.balance(1), d.balance(2)), (100, 100, 100));
 }
 
 #[test]
@@ -1028,19 +1072,20 @@ fn another_users_accounts_are_the_wrong_accounts() {
 
 #[test]
 fn instructions_stay_well_below_the_compute_limit() {
-    // Regression bounds, about twice the most seen. Creating an account or checking an
-    // associated token address searches for a canonical bump at about 1,500 units per try,
-    // so the cost varies with each key. `send` here creates the entry and both
-    // participants' first activity pages, and checks the recipient's token address.
+    // Regression bounds, about 1.5 times the measured use. Creating an account or checking
+    // an associated token address searches for a canonical bump at about 1,500 units per
+    // try, so the cost depends on the keys; the demo keys are fixed. `send` here creates
+    // the entry and both participants' first activity pages, and checks the recipient's
+    // token address.
     let mut d = Demo::new();
     let create = d.create_credits(d.key(6), d.key(6));
     d.run(6, create).unwrap();
     let used = [
-        ("register", d.measure(6, d.register_ix(6)), 25_000),
-        ("send", d.measure(0, d.send_ix(0, 1, 1, 5)), 60_000),
-        ("request", d.measure(1, d.request_ix(1, 0, 2, 5)), 25_000),
-        ("approve", d.measure(0, d.approve_ix(0, 1, 2)), 15_000),
-        ("request", d.measure(1, d.request_ix(1, 0, 3, 5)), 25_000),
+        ("register", d.measure(6, d.register_ix(6)), 16_000),
+        ("send", d.measure(0, d.send_ix(0, 1, 1, 5)), 32_000),
+        ("request", d.measure(1, d.request_ix(1, 0, 2, 5)), 15_000),
+        ("approve", d.measure(0, d.approve_ix(0, 1, 2)), 9_000),
+        ("request", d.measure(1, d.request_ix(1, 0, 3, 5)), 15_000),
         ("decline", d.measure(0, d.decline_ix(0, 1, 3)), 500),
     ];
     for (name, units, limit) in used {

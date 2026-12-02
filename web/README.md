@@ -29,7 +29,7 @@ Run `npm run check` before you commit. It runs the type check and the Prettier c
 | `VITE_BASE_URL`      | `http://127.0.0.1:5177/?network=base`      | The Base demo.                                    |
 | `VITE_ROBINHOOD_URL` | `http://127.0.0.1:5187/?network=robinhood` | The Robinhood demo.                               |
 | `VITE_MONAD_URL`     | `http://127.0.0.1:5179/?network=monad`     | The Monad demo.                                   |
-| `VITE_SOLANA_URL`    | `http://127.0.0.1:5191`                    | The newest Solana demo: Solana / Pinocchio.       |
+| `VITE_SOLANA_URL`    | `http://127.0.0.1:5191`                    | The Solana link: Solana / Pinocchio.              |
 | `VITE_SUI_URL`       | `http://127.0.0.1:5183`                    | The Sui demo.                                     |
 | `VITE_APTOS_URL`     | `http://127.0.0.1:5185`                    | The Aptos demo.                                   |
 | `VITE_STELLAR_URL`   | `http://127.0.0.1:5181`                    | The Stellar demo.                                 |

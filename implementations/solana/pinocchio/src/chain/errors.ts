@@ -59,7 +59,9 @@ export function instructionFailure(
   )
     return undefined;
   // A directory or activity page that the client derived from a count that another
-  // transaction moved across a page boundary.
+  // transaction moved across a page boundary. The program raises `InvalidSeeds` for any
+  // account that is not the one it needs, but this client derives all those accounts
+  // itself, so only a stale page reaches this message.
   if (isSolanaError(error, SOLANA_ERROR__INSTRUCTION_ERROR__INVALID_SEEDS))
     return "Another transaction changed the same data first, so this one failed and nothing changed. Retry.";
   // SPL Token's InsufficientFunds, or the System Program's lamport shortfall when the

@@ -91,11 +91,13 @@ Anchor checks the accounts from attributes before the handler runs. Here, `proce
 - **Accounts are explicit.** Each instruction lists the accounts it reads or writes. The client passes the activity pages and the token accounts. The generated client derives the profiles, the entry, and the directory from the arguments.
 - **The client creates the credit account.** `register` mints into a token account of the demo mint that the owner owns. The client adds the associated token program's idempotent create instruction before `register`, in the same transaction, so registration stays atomic.
 - **All errors are the program's own.** The program raises the nine canonical errors that apply, with codes from 6000. Codes that start at 6000 cannot be confused with the small codes of SPL Token and the System Program, which a CPI failure reports at the same instruction. `InvalidPage` is absent: there is no read instruction, and the client limits each read to 1 to 50 records. A stale page is the built-in `InvalidSeeds`.
+- **`register` accepts any credit account of the owner.** It mints into any demo-mint token account that the owner owns; Anchor requires the associated token account. Only the owner signs `register`, and the client always passes the associated token account. Payments must reach the recipient's associated token account.
+- **Errors name the slot, not the cause.** `InvalidSeeds` means that an account is not the one the instruction needs: a stale page, another owner's profile or entry, a recipient account that is not the associated token account, or a wrong fixed address. Any wrong account in a profile slot gives `NotRegistered`, and in the entry slot `NotFound`. This client derives all these accounts itself, so in practice only a stale page reaches its `InvalidSeeds` message.
 - **`approve` and `decline` take `from` and `operation`.** The program checks that the entry's stored sender and operation ID match them.
 
 ### Compute units
 
-Measured in `tests/payments.rs`, which checks each instruction against a bound. The Pinocchio numbers are averages over 15 runs with random keys:
+Typical values. The cost of a bump search depends on the keys, so each run with other keys gives other numbers. `tests/payments.rs` measures each instruction with fixed keys and checks it against an upper bound:
 
 | Instruction | Pinocchio | Anchor | Notes                                                                                         |
 | ----------- | --------: | -----: | --------------------------------------------------------------------------------------------- |
@@ -105,9 +107,9 @@ Measured in `tests/payments.rs`, which checks each instruction against a bound. 
 | `approve`   |     3,800 | 23,000 | Checks the requester's associated token address                                               |
 | `decline`   |       180 |  7,000 |                                                                                               |
 
-Most of the cost is the search for canonical bumps: each new account, and each check of a receiving associated token address, tries bumps at about 1,500 units per try, so the numbers vary with each key. The rest is the CPIs to the System and Token programs. The program binary is 32 KB, against Anchor's 295 KB, so its deployment pays about a ninth of the rent.
+Most of the cost is the search for canonical bumps: each new account, and each check of a receiving associated token address, tries bumps at about 1,500 units per try, so the numbers vary with each key. The rest is the CPIs to the System and Token programs. The program binary is 32 KB, against Anchor's 312 KB, so its deployment pays about a tenth of the rent.
 
-### What this reference does not do
+### Tools this reference does not use
 
 - **Events.** The app reads accounts, and the specification does not require events. Anchor's version emits self-CPI events for indexers; this one emits none.
 - **Caller-supplied bumps.** The program could take each bump from the client and check that every higher bump is on the curve. That saves about 1,500 units per try, but it needs more code than the search it replaces.
@@ -136,23 +138,25 @@ Before signing, the client simulates each transaction and sets its compute unit 
 
 ## 5. Confirmation and recovery
 
-The general policy is in [transaction recovery](../../../docs/recovery.md). The client is the same as Anchor's:
+The general policy is in [transaction recovery](../../../docs/recovery.md).
 
 - Signed bytes, the signature, and `lastValidBlockHeight` are saved before broadcast.
 - Confirmation requires a `confirmed` signature status and the expected program state. It is not finality.
 - Retry checks the original signature and may rebroadcast the same bytes.
 - The client polls the signature status every 2 s and rebroadcasts the saved bytes at most every 5 s. A failed read is not proof of anything: the client keeps waiting for up to 120 s, then reports an unknown outcome. A blockhash lives about 150 blocks, 60 to 90 s, and finalization trails by about 13 s, so the wait usually outlasts a proof of expiry.
-- **Reorganizations.** `confirmed` means that a supermajority of stake voted for the block (optimistic confirmation). No optimistically confirmed block has been rolled back on Solana, but it is not finality; `finalized` is about 13 s later. The app reports success at `confirmed`, reads the expected state at that slot, and then removes the saved transaction. If a confirmed block were abandoned, a payment that the app had reported would disappear, and nothing saved would show it.
-- The public devnet RPC limits requests per IP address. Every RPC client retries an HTTP 429 or 503 response up to four times. It waits for `Retry-After` when the response has it, up to 15 s, otherwise 1, 2, 4, and 8 s.
+- **Reorganizations.** `confirmed` means that a supermajority of stake voted for the block (optimistic confirmation). No optimistically confirmed block has been rolled back on Solana, but it is not finality; `finalized` is about 13 s later. The app reports success at `confirmed`, reads the expected state at that slot, and then removes the saved transaction. If a confirmed block were abandoned, a payment that the app had reported would disappear, and nothing saved would show it. Keeping the record until `finalized` would close that gap, at the cost of a slower confirmation.
+- The public devnet RPC limits requests per IP address. Every RPC client retries an HTTP 429 or 503 response up to four times. It waits for `Retry-After` when the response has it, up to 15 s, otherwise 1, 2, 4, and 8 s. Browsers cannot read devnet's `Retry-After`, so this fallback (15 s in total) must outlast devnet's 10 s block.
 - A new signature is allowed only after the finalized block height passes the saved expiry and a second history lookup finds no transaction. That lookup counts only if its context slot is at or after the finalized slot, because the public RPC balances requests across nodes that can lag. A confirmed failure also permits explicit retry.
 - After confirmation, the client reads the expected state with `minContextSlot` set to the confirmation slot, so a lagging node cannot hide it.
-- Permanent entry PDAs from `(from, operation)` prevent duplicate payments. If a new attempt fails because an earlier attempt already created the entry (`OperationUsed`) or resolved the request (`NotPending`), the client reads the entry from that slot and reports the earlier success.
+- Permanent entry PDAs from `(from, operation)` prevent duplicate payments. Retry reconciliation fetches the same PDA. If a new attempt fails because an earlier attempt already created the entry (`OperationUsed`) or resolved the request (`NotPending`), the client reads the entry from that slot and reports the earlier success.
 
 Setup makes one automatic recheck after five seconds for an unknown outcome or a delayed registration result. Interactive operations make one recheck for delayed application state. Further recovery needs user action.
 
-Failed reads keep the last balance with a stale indicator. The client reads the profile and the token account with one `getMultipleAccounts` call, which is one snapshot at one slot. Reads that depend on it pass that slot as `minContextSlot`, so a lagging node refuses them instead of answering from older state.
+Failed reads keep the last balance with a stale indicator. The client reads the profile and the token account with one `getMultipleAccounts` call, which is one snapshot at one slot. Reads that depend on it, such as activity pages and their entries, or directory pages after the count, pass that slot as `minContextSlot`, so a lagging node refuses them instead of answering from older state. Activity reads use `confirmed` commitment in batches of at most 50.
 
-The network genesis hash, the program, and the mint settings are verified once per page load, before the first operation. The program must be owned by the upgradeable loader with no upgrade authority, so it cannot change under existing sessions. Sessions bind to the genesis hash and program address. A new program version needs a new program address.
+The network genesis hash, the program, and the mint settings are verified once per page load, before the first operation. The program must be owned by the upgradeable loader with no upgrade authority, so it cannot change under existing sessions; only a local deployment may use the all-zero authority that a local validator stores. Sessions bind to the genesis hash and program address. A new program version needs a new program address.
+
+The browser does not download the program to hash it. The deploy script checks that the deployed program hashes like the local build (`solana-verify`), and the record keeps that `programHash`. Anyone can compare it with `solana-verify get-program-hash <program>`.
 
 Keys stay in browser storage and local signing inputs. Web Locks permit one writer tab. Reset removes this session's local access. It cannot cancel transactions or remove chain state. Signing keys never belong in logs, URLs, APIs, commits, or test artifacts.
 
@@ -188,7 +192,7 @@ npm run test:conformance
 cargo clippy --all-targets --all-features --locked -- -D warnings
 ```
 
-Build the program before tests. Rust tests run the actual SBF program in LiteSVM. They cover every shared contract case, plus the checks that the program writes itself: canonical bumps, pre-funded addresses, accounts of the wrong type or owner, substituted profiles, pages, entries, mints, and token accounts, and the compute units of each instruction. Unit tests are in `tests/unit/`. Browser tests in `tests/e2e/` use real validator transactions and independent A/B sessions. Run browser suites one at a time. Traces and videos are off to keep keys out of artifacts. Local tests do not prove public-testnet acceptance.
+Build the program before tests. The contract tests in `programs/paymvc/tests/payments.rs` run the actual SBF program in LiteSVM. [docs/testing.md](../../../docs/testing.md#contract-tests) lists the contract cases, and `contractTests` in `implementation.json` maps each case to its tests. Case C05 is excluded, because the program has no paged read. The client reads the directory and activity accounts directly, so no instruction takes a limit. The native tests cover the mint settings, a second initialization, the checks that the program writes itself (canonical bumps, pre-funded addresses, accounts of the wrong type or owner, substituted profiles, pages, entries, mints, and token accounts, delegated token accounts, and one account passed twice), directory and activity pages under concurrent writes, a closed token account, and the compute units of each instruction. Unit tests are in `tests/unit/`. Browser tests in `tests/e2e/` use real validator transactions and independent A/B sessions. Run browser suites one at a time. Traces and videos are off to keep keys out of artifacts. Local tests do not prove public-testnet acceptance.
 
 This directory can be copied on its own. `npm run test:conformance` compares the shared files, the test snapshots, and the committed evidence with the repository, so it runs only inside the repository. Production code never imports sibling implementations.
 
