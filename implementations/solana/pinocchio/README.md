@@ -105,7 +105,7 @@ Measured in `tests/payments.rs`, which checks each instruction against a bound. 
 | `approve`   |     3,800 | 23,000 | Checks the requester's associated token address                                               |
 | `decline`   |       180 |  7,000 |                                                                                               |
 
-Most of the cost is the search for canonical bumps: each new account, and each check of a receiving associated token address, tries bumps at about 1,500 units per try, so the numbers vary with each key. The rest is the CPIs to the System and Token programs. The program binary is 30 KB, against Anchor's 295 KB, so deployment needs about 0.45 SOL instead of 4.2 SOL.
+Most of the cost is the search for canonical bumps: each new account, and each check of a receiving associated token address, tries bumps at about 1,500 units per try, so the numbers vary with each key. The rest is the CPIs to the System and Token programs. The program binary is 32 KB, against Anchor's 295 KB, so its deployment pays about a ninth of the rent.
 
 ### What this reference does not do
 
@@ -170,7 +170,7 @@ solana program deploy target/deploy/paymvc.so --program-id .local/paymvc-program
 - Builds use the declared program ID without its private key. The deployment needs the matching key in `.local/paymvc-program.json`.
 - For a new program, generate a key with `solana-keygen new --outfile .local/paymvc-program.json`. Put its address in `declare_id!` in `programs/paymvc/src/lib.rs`, update the three bumps there until `fixed_addresses_use_their_canonical_bumps` passes, and rebuild. A new program ID gives every browser a new session.
 - `--final` removes the upgrade authority. The program can never change, and the browser refuses a program that still has an authority. Local validators load the program the same way.
-- The deploy script uses `.local/deployer.json` and the buffer key `.local/paymvc-buffer.json`. It prints the deployer address and balance. Rent is (bytes + 128) × 6,960 lamports per account. For the 30 KB program, the buffer and the program data need about 0.21 SOL each, so the deployer needs about 0.45 SOL plus fees. The buffer rent returns after deployment.
+- The deploy script uses `.local/deployer.json` and the buffer key `.local/paymvc-buffer.json`. It prints the deployer address and balance. Rent is (bytes + 128) × the network's rate per byte, which `solana rent` shows: 2,575 lamports on Devnet at the time of writing. The Devnet deployment of the 32 KB program cost about 0.085 SOL in total. The buffer rent returns after deployment.
 - If an upload stops, rerun. The CLI resumes into the same buffer. If the program is already deployed, a rerun skips the upload and continues with initialization.
 - The CLI reads the endpoint and the deployer key path from `.local/solana-cli.yml`, mode 0600, so the endpoint never appears on a command line.
 - After the upload, the script compares `solana-verify get-program-hash` for the deployed program with `solana-verify get-executable-hash` for the local build, and stops if they differ.
