@@ -10,6 +10,7 @@ import {
   parseSignature,
   type Address,
   type Hex,
+  type TransactionReceipt,
 } from "viem";
 import {
   chainFor,
@@ -133,6 +134,26 @@ export async function readEntry(
   }
 }
 
+/**
+ * The effect of a mined transaction. PayMVC effects are never undone, so a read at the
+ * latest block that shows the effect is valid. Otherwise the read runs at the receipt's
+ * block, so a lagging node cannot hide the result. A node that cannot serve that block,
+ * because it has not reached it or no longer keeps its state, leaves the result pending.
+ */
+async function effectAfter<T, Visible extends T>(
+  receipt: TransactionReceipt,
+  read: (blockNumber?: bigint) => Promise<T>,
+  visible: (value: T) => value is Visible,
+): Promise<Visible> {
+  const latest = await read().catch(() => undefined);
+  if (latest !== undefined && visible(latest)) return latest;
+  const value = await read(receipt.blockNumber).catch(() => {
+    throw new ResultPending();
+  });
+  if (!visible(value)) throw new ResultPending();
+  return value;
+}
+
 export function payments(
   config: Deployment,
   session: Session,
@@ -222,7 +243,6 @@ export function payments(
       let entry = await readEntry(config, owner, operation);
       if (!entry) {
         if (intent.action === "send") await checkBalance(amount, operation);
-        // Read at the receipt's block, so a node that lags behind cannot hide the result.
         const receipt = await tx(operation, async () =>
           intent.action === "send"
             ? encodeFunctionData({
@@ -236,8 +256,11 @@ export function payments(
                 args: [recipient, amount, operation],
               }),
         );
-        entry = await readEntry(config, owner, operation, receipt.blockNumber);
-        if (!entry) throw new ResultPending();
+        entry = await effectAfter(
+          receipt,
+          (block) => readEntry(config, owner, operation, block),
+          (found) => found !== undefined,
+        );
       } else if (session.journal[operation]) await tx(operation, () => "0x");
       if (
         entry.to.toLowerCase() !== recipient.toLowerCase() ||
@@ -282,13 +305,12 @@ export function payments(
               args: [from, operation],
             }),
       );
-      const resolved = await readEntry(
-        config,
-        from,
-        operation,
-        receipt.blockNumber,
+      await effectAfter(
+        receipt,
+        (block) => readEntry(config, from, operation, block),
+        (found): found is NonNullable<typeof found> =>
+          found?.state === expected,
       );
-      if (resolved?.state !== expected) throw new ResultPending();
     }
   }
   async function setup() {
@@ -310,7 +332,11 @@ export function payments(
       const receipt = await tx("register", () =>
         encodeFunctionData({ abi: paymvcAbi, functionName: "register" }),
       );
-      if (!(await read(receipt.blockNumber))) throw new ResultPending();
+      await effectAfter(
+        receipt,
+        read,
+        (registered): registered is true => registered,
+      );
     }
     // Membership, directory insertion and allocation are one atomic contract operation.
     session.ready = true;

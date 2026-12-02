@@ -31,19 +31,22 @@ import { canonicalScenario, type User } from "../conformance/scenario";
 const config = parseDeployment(
   JSON.parse(await readFile("public/local.json", "utf8")),
 );
-async function fund(address: Address) {
+/** Calls an Anvil RPC method directly. */
+async function anvil(method: string, params: unknown[] = []) {
   const response = await fetch(config.rpcUrl, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      jsonrpc: "2.0",
-      id: 1,
-      method: "anvil_setBalance",
-      params: [address, `0x${parseEther("1").toString(16)}`],
-    }),
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
   });
   const result = await response.json();
   if (result.error) throw new Error(result.error.message);
+  return result.result;
+}
+async function fund(address: Address) {
+  await anvil("anvil_setBalance", [
+    address,
+    `0x${parseEther("1").toString(16)}`,
+  ]);
 }
 async function create(page: Page) {
   await page.goto("/");
@@ -211,7 +214,7 @@ test("canonical independent-user payments, owner-only responses, persistence and
   }
 });
 
-test("concurrent registrations and payments to one account all land", async () => {
+test("concurrent registrations and payments to one account in one block all land", async () => {
   const sessions = Array.from({ length: 4 }, () => newSession(config));
   const app = (s: Session) =>
     payments(
@@ -224,7 +227,9 @@ test("concurrent registrations and payments to one account all land", async () =
   await Promise.all(sessions.map((s) => app(s).setup()));
   const [recipient, ...payers] = sessions;
   const to = accountFor(recipient!).address;
-  await Promise.all(
+  // Hold the payments in the mempool, then mine them together in one block.
+  await anvil("evm_setAutomine", [false]);
+  const sent = Promise.all(
     payers.map((s) => {
       const operation = operationId();
       return app(s).execute({
@@ -236,6 +241,17 @@ test("concurrent registrations and payments to one account all land", async () =
       });
     }),
   );
+  try {
+    await expect
+      .poll(async () => Number((await anvil("txpool_status")).pending))
+      .toBe(payers.length);
+    await anvil("evm_mine");
+    const block = await anvil("eth_getBlockByNumber", ["latest", false]);
+    expect(block.transactions).toHaveLength(payers.length);
+  } finally {
+    await anvil("evm_setAutomine", [true]);
+  }
+  await sent;
   const dashboard = await readDashboard(config, recipient!, 50);
   expect(dashboard.balance).toBe(103n);
   expect(dashboard.count).toBe(3n);

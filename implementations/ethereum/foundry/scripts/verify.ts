@@ -1,24 +1,12 @@
-// Publishes the contracts' source to a public verifier, so explorers show it and anyone
-// can check that the deployed bytecode comes from this repository. Sourcify needs no API
-// key. Robinhood Chain's explorer is Blockscout, which takes the same request.
+// Publishes the contracts' source to Sourcify, so explorers show it and anyone can check
+// that the deployed bytecode comes from this repository. Sourcify needs no API key and
+// supports all four networks.
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { networks, type NetworkName } from "../src/networks";
 
-const verifiers: Record<NetworkName, string[]> = {
-  ethereum: ["--verifier", "sourcify"],
-  base: ["--verifier", "sourcify"],
-  monad: ["--verifier", "sourcify"],
-  robinhood: [
-    "--verifier",
-    "blockscout",
-    "--verifier-url",
-    "https://explorer.testnet.chain.robinhood.com/api/",
-  ],
-};
-
-/** Verifies PayMVC and its token. Returns false if a verifier refused or failed. */
+/** Verifies PayMVC and its token. Returns false if Sourcify refused or failed. */
 export function verifySource(
   name: NetworkName,
   record: { address: string; token: string },
@@ -38,7 +26,8 @@ export function verifySource(
         "--chain",
         chain,
         "--watch",
-        ...verifiers[name],
+        "--verifier",
+        "sourcify",
       ],
       { stdio: "inherit" },
     );

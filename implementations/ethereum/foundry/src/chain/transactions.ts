@@ -228,10 +228,18 @@ async function settle(
 async function confirmed(config: Deployment, receipt: TransactionReceipt) {
   if (networkFor(config.chainId).confirmation === "latest") return receipt;
   const client = publicClient(config);
+  let current = receipt;
   for (let wait = 0; wait < 60; wait++) {
     const safe = await client.getBlock({ blockTag: "safe" });
-    if (safe.number >= receipt.blockNumber)
-      return client.getTransactionReceipt({ hash: receipt.transactionHash });
+    if (safe.number >= current.blockNumber) {
+      // A dropped proposal can put the transaction in a later block, so the receipt
+      // counts only once the safe block reaches the block that it names now.
+      const again = await client.getTransactionReceipt({
+        hash: receipt.transactionHash,
+      });
+      if (safe.number >= again.blockNumber) return again;
+      current = again;
+    }
     await delay(networkFor(config.chainId).pollingInterval);
   }
   throw new UnknownOutcome(receipt.transactionHash);
@@ -264,8 +272,10 @@ async function repriced(
     block.baseFeePerGas !== null &&
     block.baseFeePerGas !== undefined &&
     maxFeePerGas < block.baseFeePerGas;
-  if (!belowBase && maxPriorityFeePerGas >= fees.maxPriorityFeePerGas)
-    return record;
+  // The priority fee estimate varies from call to call, so only a tip more than 10%
+  // below it counts as too low.
+  const lowTip = maxPriorityFeePerGas * 11n < fees.maxPriorityFeePerGas * 10n;
+  if (!belowBase && !lowTip) return record;
   // Nodes accept a same-nonce replacement only with both fees at least 10% higher.
   const bump = (old: bigint, next: bigint) =>
     next > (old * 11n) / 10n ? next : (old * 11n) / 10n + 1n;

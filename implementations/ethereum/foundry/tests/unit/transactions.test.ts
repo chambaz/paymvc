@@ -245,6 +245,26 @@ it("signs a higher-fee version when the priority fee is below the current estima
   expect(next.maxFeePerGas).toBe(12n);
 });
 
+it("on Monad, waits again when a dropped proposal moved the receipt to a later block", async () => {
+  const monad = { ...config, chainId: 10143 as const };
+  mocks.receipt
+    .mockResolvedValueOnce({ ...success(), blockNumber: 10n })
+    .mockResolvedValue({ ...success(), blockNumber: 12n });
+  mocks.block
+    .mockResolvedValueOnce({ number: 10n })
+    .mockResolvedValueOnce({ number: 12n });
+  await transact(
+    monad,
+    session,
+    () => {},
+    () => {},
+    "send",
+    config.address,
+  );
+  expect(mocks.block).toHaveBeenCalledTimes(2);
+  expect(session.journal.send!.confirmed).toBe(true);
+});
+
 it("on Monad, counts a receipt only once the safe block includes it", async () => {
   const monad = { ...config, chainId: 10143 as const };
   mocks.receipt.mockResolvedValue({ ...success(), blockNumber: 10n });

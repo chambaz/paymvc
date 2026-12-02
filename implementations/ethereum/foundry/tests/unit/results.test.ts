@@ -140,9 +140,6 @@ it("signs one send with a permit for exactly this payment", async () => {
   });
   await run();
   expect(mocks.transact).toHaveBeenCalledTimes(1);
-  expect(mocks.read).toHaveBeenLastCalledWith(
-    expect.objectContaining({ functionName: "entry", blockNumber: 9n }),
-  );
   const { functionName, args } = signed();
   expect(functionName).toBe("send");
   const [to, amount, operation, deadline, v, r, s] = args as [
@@ -208,6 +205,39 @@ it("never signs a new permit for a saved transaction", async () => {
 });
 it("reports a pending result when the entry is not visible yet", async () => {
   entry = undefined;
+  await expect(run()).rejects.toThrow("still updating");
+});
+it("reads at the receipt's block when the latest read lacks the effect", async () => {
+  const created = entry;
+  entry = undefined;
+  mocks.transact.mockImplementation(async () => receipt);
+  mocks.read.mockImplementation(async ({ functionName, blockNumber }) => {
+    if (functionName === "entry") {
+      if (blockNumber === 9n) return created;
+      throw notFound;
+    }
+    if (functionName === "balanceOf") return 100n;
+    if (functionName === "nonces") return 4n;
+    if (functionName === "eip712Domain")
+      return ["0x0f", "PayMVC Demo Credits", "1", 31337n, config.token];
+    if (functionName === "token") return config.token;
+    if (functionName === "decimals") return 0;
+    throw new Error(`Unexpected read: ${functionName}`);
+  });
+  await run();
+  expect(mocks.read).toHaveBeenLastCalledWith(
+    expect.objectContaining({ functionName: "entry", blockNumber: 9n }),
+  );
+});
+it("leaves the result pending when no node serves the receipt's block", async () => {
+  entry = undefined;
+  mocks.transact.mockImplementation(async () => receipt);
+  const original = mocks.read.getMockImplementation()!;
+  mocks.read.mockImplementation(async (args) => {
+    if (args.functionName === "entry" && args.blockNumber === 9n)
+      throw new Error("historical state is not available");
+    return original(args);
+  });
   await expect(run()).rejects.toThrow("still updating");
 });
 it("approves a request by its creator and operation ID", async () => {
