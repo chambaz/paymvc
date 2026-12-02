@@ -61,6 +61,12 @@ export const implementations = [
     url: import.meta.env.VITE_SOLANA_ANCHOR_URL || "http://127.0.0.1:5175",
   },
   {
+    id: "solana-pinocchio",
+    name: "Solana",
+    framework: "Pinocchio",
+    url: import.meta.env.VITE_SOLANA_PINOCCHIO_URL || "http://127.0.0.1:5191",
+  },
+  {
     id: "sui",
     name: "Sui",
     framework: "Move",

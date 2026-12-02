@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 for (const [network, destination] of [
   ["ethereum", "http://127.0.0.1:5173/?network=ethereum"],
   ["solana-anchor", "http://127.0.0.1:5175/"],
+  ["solana-pinocchio", "http://127.0.0.1:5191/"],
   ["base", "http://127.0.0.1:5177/?network=base"],
   ["monad", "http://127.0.0.1:5179/?network=monad"],
   ["robinhood", "http://127.0.0.1:5187/?network=robinhood"],

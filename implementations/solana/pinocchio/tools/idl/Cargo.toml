@@ -1,0 +1,12 @@
+[package]
+name = "idl"
+version = "0.1.0"
+description = "Writes the Codama IDL of the PayMVC program"
+edition.workspace = true
+rust-version.workspace = true
+license = "MIT"
+publish = false
+
+[dependencies]
+codama = "=1.0.0"
+serde_json = "1"
