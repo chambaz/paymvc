@@ -53,14 +53,14 @@ Each `implementation.json` maps every case to the tests that cover it, or exclud
 ### Directory
 
 - **C04** The directory lists each registered account once, in registration order.
-- **C05** A page limit of 0, or above 50, is rejected.
+- **C05** A directory or activity page limit of 0, or above 50, is rejected.
 - **C06** A new registration does not move existing pages.
 
 ### Amounts and conservation
 
 - **C07** A transfer moves exactly the amount: the sender loses it, and the recipient gains it.
 - **C08** An amount of 0 is rejected.
-- **C09** An amount above 1,000,000 is rejected. The amounts 1 and 1,000,000 succeed.
+- **C09** An amount above 1,000,000 is rejected. The amounts 1 and 1,000,000 succeed. An account holds too few credits to send 1,000,000, so a request can show the upper limit.
 - **C10** A send without enough credits fails, and it leaves no entry.
 
 ### Participants
@@ -73,7 +73,7 @@ Each `implementation.json` maps every case to the tests that cover it, or exclud
 
 - **C14** A reused operation ID from the same sender is rejected, and nothing pays twice.
 - **C15** Two operations with the same values and different IDs both succeed.
-- **C16** An invalid operation ID (zero, or the wrong length) is rejected.
+- **C16** An operation ID of zero is rejected. Where the argument type allows another length, a wrong length is also rejected.
 
 ### Requests
 
@@ -86,7 +86,7 @@ Each `implementation.json` maps every case to the tests that cover it, or exclud
 ### Final states
 
 - **C22** `Paid` and `Declined` are final: no later approve or decline succeeds.
-- **C23** Of two competing resolutions, at most one succeeds.
+- **C23** Of two competing resolutions, at most one succeeds. Where transactions run one after another, a second resolution that fails shows this.
 - **C24** A transfer cannot be approved or declined.
 
 ### External transfers
