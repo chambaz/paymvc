@@ -40,16 +40,65 @@ Fund wallets the way the network allows: a local faucet or a funded local accoun
 
 ## Contract tests
 
-Cover at least:
+Every implementation covers each case below with a contract test. One test can cover several cases. A case can be excluded only when the platform makes it impossible to test, for example when the caller cannot be forged.
 
-- One 100-credit allocation per account, and registration authorized by that account.
-- One directory entry per account; stable bounded pages; duplicate registration.
-- Conservation for transfers; invalid amounts (zero, too large); insufficient funds.
-- Unauthorized debits, self-transfers, and unregistered participants.
-- Duplicate operation IDs, and distinct operations with the same values.
-- Request creation; approval only by the intended payer; atomic approval; decline; insufficient funds leaves the request pending.
-- Final states, and two competing resolutions with at most one success.
-- External token transfers change balances without app activity.
+Each `implementation.json` maps every case to the tests that cover it, or excludes it with a reason, in `contractTests`. It also lists native tests: tests of a platform difference that the README explains, each with a reason. `conformance/verify.mjs` checks the mapping against the test files, so a missing case, an unknown test name, or a test that is neither mapped nor native fails CI.
+
+### Registration and allocation
+
+- **C01** Registration allocates exactly 100 credits.
+- **C02** Only the account itself can register.
+- **C03** A second registration fails, and it allocates nothing.
+
+### Directory
+
+- **C04** The directory lists each registered account once, in registration order.
+- **C05** A page limit of 0, or above 50, is rejected.
+- **C06** A new registration does not move existing pages.
+
+### Amounts and conservation
+
+- **C07** A transfer moves exactly the amount: the sender loses it, and the recipient gains it.
+- **C08** An amount of 0 is rejected.
+- **C09** An amount above 1,000,000 is rejected. The amounts 1 and 1,000,000 succeed.
+- **C10** A send without enough credits fails, and it leaves no entry.
+
+### Participants
+
+- **C11** Only the caller's credits can move. Nobody can debit another account.
+- **C12** A transfer to yourself is rejected.
+- **C13** An unregistered sender or recipient is rejected.
+
+### Operation IDs
+
+- **C14** A reused operation ID from the same sender is rejected, and nothing pays twice.
+- **C15** Two operations with the same values and different IDs both succeed.
+- **C16** An invalid operation ID (zero, or the wrong length) is rejected.
+
+### Requests
+
+- **C17** A request reserves no funds. It is allowed when the payer has too few credits.
+- **C18** Only the intended payer can approve or decline.
+- **C19** Approval pays the exact amount and marks the request `Paid`, atomically.
+- **C20** Decline moves no credits, and it needs no credits.
+- **C21** An approval without enough credits fails, and the request stays `Pending`.
+
+### Final states
+
+- **C22** `Paid` and `Declined` are final: no later approve or decline succeeds.
+- **C23** Of two competing resolutions, at most one succeeds.
+- **C24** A transfer cannot be approved or declined.
+
+### External transfers
+
+- **C25** A direct token transfer changes balances and adds no app activity. The recipient need not be registered.
+
+### Reads
+
+- **C26** Entry lookup returns nothing for a missing entry, then the entry once it exists.
+- **C27** Activity lists an account's entries newest first.
+- **C28** The activity cursor is stable when a new entry lands between page reads.
+- **C29** A resolved request keeps its position in activity. Approval adds no second row.
 
 ## Browser tests
 
