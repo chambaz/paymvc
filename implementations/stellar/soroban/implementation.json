@@ -23,5 +23,89 @@
     "soroban-sdk": "29.0.1",
     "stellar-cli": "30.0.1",
     "node": "24.21.0"
+  },
+  "contractTests": {
+    "files": [
+      "contracts/paymvc/src/tests.rs",
+      "contracts/credits/src/tests.rs"
+    ],
+    "cases": {
+      "C01": [
+        "registration_requires_owner_authorization",
+        "registration_cannot_allocate_twice"
+      ],
+      "C02": ["registration_requires_owner_authorization"],
+      "C03": ["registration_cannot_allocate_twice"],
+      "C04": ["directory_pages_are_bounded_and_stable_after_registration"],
+      "C05": ["every_canonical_error"],
+      "C06": ["directory_pages_are_bounded_and_stable_after_registration"],
+      "C07": [
+        "canonical_scenario_uses_real_balances_and_keeps_request_position",
+        "amount_limits_are_inclusive"
+      ],
+      "C08": ["every_canonical_error"],
+      "C09": ["every_canonical_error", "amount_limits_are_inclusive"],
+      "C10": ["rejected_operations_leave_no_record"],
+      "C11": ["another_signer_cannot_send_approve_or_decline_for_the_payer"],
+      "C12": ["every_canonical_error", "rejected_operations_leave_no_record"],
+      "C13": ["every_canonical_error"],
+      "C14": ["replay_cannot_pay_twice"],
+      "C15": ["distinct_operations_with_the_same_values_both_succeed"],
+      "C16": [
+        "every_canonical_error",
+        "operation_ids_of_the_wrong_length_are_rejected"
+      ],
+      "C17": [
+        "failed_approval_remains_pending_and_terminal_state_cannot_change",
+        "decline_moves_no_credits_and_works_with_an_empty_balance"
+      ],
+      "C18": [
+        "every_canonical_error",
+        "another_signer_cannot_send_approve_or_decline_for_the_payer"
+      ],
+      "C19": [
+        "canonical_scenario_uses_real_balances_and_keeps_request_position",
+        "failed_approval_remains_pending_and_terminal_state_cannot_change"
+      ],
+      "C20": ["decline_moves_no_credits_and_works_with_an_empty_balance"],
+      "C21": [
+        "failed_approval_remains_pending_and_terminal_state_cannot_change"
+      ],
+      "C22": [
+        "failed_approval_remains_pending_and_terminal_state_cannot_change",
+        "every_canonical_error"
+      ],
+      "C23": [
+        "failed_approval_remains_pending_and_terminal_state_cannot_change",
+        "every_canonical_error"
+      ],
+      "C24": ["every_canonical_error"],
+      "C25": ["external_transfer_does_not_require_profiles_or_add_activity"],
+      "C26": ["entry_lookup_is_absent_then_present"],
+      "C27": [
+        "activity_pages_are_newest_first",
+        "canonical_scenario_uses_real_balances_and_keeps_request_position"
+      ],
+      "C28": ["activity_cursor_is_stable_when_a_record_lands_between_pages"],
+      "C29": [
+        "canonical_scenario_uses_real_balances_and_keeps_request_position"
+      ]
+    },
+    "native": {
+      "one_signature_authorizes_the_payment_and_its_token_transfer": "Soroban authorization trees: the sender's one signature covers the PayMVC call and the nested token transfer.",
+      "a_signature_without_the_token_transfer_cannot_pay": "Soroban authorization trees: a signature that omits the nested token transfer cannot move credits.",
+      "users_cannot_call_the_app_only_mint": "The credits are a separate SEP-41 contract, and the app is its only mint authority.",
+      "registration_writes_the_counter_outside_the_instance": "Soroban instance and persistent storage: the directory counter is persistent, so registration does not write the instance.",
+      "every_write_extends_the_instance_lifetime": "Soroban state archival: every write extends the contract instance TTL.",
+      "payments_keep_both_profiles_and_their_records_live": "Soroban state archival: a payment extends the TTL of both profiles, their directory entries, and the records it writes.",
+      "an_archived_profile_cannot_register_again": "Soroban state archival: an archived profile is restored, not read as absent, so it cannot register again.",
+      "allowance_is_consumed_and_expires_after_its_last_ledger": "SEP-41 allowances are in temporary storage and expire after the approved ledger.",
+      "approval_and_delegated_spending_require_authorization": "SEP-41 allowances: approve, transfer_from, and burn_from need the right signer.",
+      "failed_delegated_transfer_does_not_consume_allowance": "SEP-41 allowances: a failed transfer_from leaves the allowance unchanged.",
+      "approval_cannot_outlive_the_network_maximum": "SEP-41 allowance expiry cannot pass the network's maximum entry lifetime.",
+      "a_positive_approval_cannot_end_in_the_past": "SEP-41 allowance expiry: a nonzero allowance must end at or after the current ledger.",
+      "errors_use_codes_that_do_not_collide_with_the_app": "The credits contract numbers its errors from 100, so a token error cannot look like a PayMVC error.",
+      "burns_and_muxed_transfers_change_balances_once": "SEP-41 burns and muxed-address transfers change balances without app activity."
+    }
   }
 }
