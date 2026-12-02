@@ -29,13 +29,13 @@ Run `npm run check` before you commit. It runs the type check and the Prettier c
 | `VITE_BASE_URL`      | `http://127.0.0.1:5177/?network=base`      | The Base demo.                                    |
 | `VITE_ROBINHOOD_URL` | `http://127.0.0.1:5187/?network=robinhood` | The Robinhood demo.                               |
 | `VITE_MONAD_URL`     | `http://127.0.0.1:5179/?network=monad`     | The Monad demo.                                   |
-| `VITE_SOLANA_URL`    | `http://127.0.0.1:5175`                    | The Solana demo.                                  |
+| `VITE_SOLANA_URL`    | `http://127.0.0.1:5175`                    | The newest Solana demo.                           |
 | `VITE_SUI_URL`       | `http://127.0.0.1:5183`                    | The Sui demo.                                     |
 | `VITE_APTOS_URL`     | `http://127.0.0.1:5185`                    | The Aptos demo.                                   |
 | `VITE_STELLAR_URL`   | `http://127.0.0.1:5181`                    | The Stellar demo.                                 |
 | `VITE_THRUPUT_URL`   | `http://127.0.0.1:5189`                    | The Thruput demo.                                 |
 
-Hosted builds set every variable to the network's subdomain, for example `https://base.paymvc.com`.
+Hosted builds set every variable to the network's subdomain, for example `https://base.paymvc.com`. A network with several frameworks links to its newest implementation, at `<network>-<framework>.paymvc.com`.
 
 On Railway, Caddy serves the build with `Caddyfile.template`: Railpack's default Node template, a permanent redirect from `paymvc.com` to `www.paymvc.com`, and these headers:
 

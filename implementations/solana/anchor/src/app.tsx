@@ -36,7 +36,7 @@ export function App({ config }: { config: Deployment }) {
   return (
     <PaymentsView
       network={config.network === "localnet" ? "Local validator" : "Devnet"}
-      implementation="solana"
+      implementation="solana-anchor"
       nativeSymbol="SOL"
       ready={session?.ready ?? false}
       started={Boolean(session)}

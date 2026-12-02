@@ -55,10 +55,10 @@ export const implementations = [
       import.meta.env.VITE_MONAD_URL || "http://127.0.0.1:5179?network=monad",
   },
   {
-    id: "solana",
+    id: "solana-anchor",
     name: "Solana",
     framework: "Anchor",
-    url: import.meta.env.VITE_SOLANA_URL || "http://127.0.0.1:5175",
+    url: import.meta.env.VITE_SOLANA_ANCHOR_URL || "http://127.0.0.1:5175",
   },
   {
     id: "sui",
