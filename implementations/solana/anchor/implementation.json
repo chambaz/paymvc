@@ -28,5 +28,82 @@
     "kit": "8.6.0",
     "node": "24.21.0",
     "solana-verify": "0.4.11"
+  },
+  "contractTests": {
+    "files": ["programs/paymvc/tests/payments.rs"],
+    "cases": {
+      "C01": [
+        "registration_cannot_repeat_allocation",
+        "canonical_scenario_preserves_real_balances_and_activity"
+      ],
+      "C02": ["registration_requires_the_owners_signature"],
+      "C03": ["registration_cannot_repeat_allocation"],
+      "C04": ["registration_cannot_repeat_allocation"],
+      "C05": {
+        "excluded": "The program has no paged read. The client reads the directory and activity accounts directly, so no instruction takes a limit."
+      },
+      "C06": ["registration_does_not_move_existing_directory_entries"],
+      "C07": [
+        "canonical_scenario_preserves_real_balances_and_activity",
+        "amounts_of_one_and_one_million_are_accepted"
+      ],
+      "C08": ["invalid_amounts_and_insufficient_funds_roll_back_records"],
+      "C09": [
+        "invalid_amounts_and_insufficient_funds_roll_back_records",
+        "amounts_of_one_and_one_million_are_accepted"
+      ],
+      "C10": ["invalid_amounts_and_insufficient_funds_roll_back_records"],
+      "C11": ["another_signer_cannot_create_entries_for_the_owner"],
+      "C12": ["self_payments_and_substituted_token_accounts_fail"],
+      "C13": ["unregistered_participants_are_rejected"],
+      "C14": ["duplicate_operation_cannot_pay_or_request_twice"],
+      "C15": ["distinct_requests_remain_distinct"],
+      "C16": [
+        "zero_operation_is_rejected_without_changing_balances",
+        "operation_of_the_wrong_length_is_rejected"
+      ],
+      "C17": [
+        "insufficient_request_approval_stays_pending",
+        "distinct_requests_remain_distinct"
+      ],
+      "C18": ["only_the_intended_payer_can_approve_or_decline"],
+      "C19": ["paid_and_declined_are_final"],
+      "C20": ["decline_needs_no_token_accounts", "paid_and_declined_are_final"],
+      "C21": ["insufficient_request_approval_stays_pending"],
+      "C22": ["paid_and_declined_are_final"],
+      "C23": ["paid_and_declined_are_final"],
+      "C24": ["paid_and_declined_are_final"],
+      "C25": [
+        "external_token_transfer_changes_balance_without_app_activity",
+        "unregistered_participants_are_rejected"
+      ],
+      "C26": [
+        "entries_have_the_canonical_shape",
+        "missing_entries_are_not_found"
+      ],
+      "C27": [
+        "canonical_scenario_preserves_real_balances_and_activity",
+        "activity_indexes_remain_ordered_across_the_page_boundary"
+      ],
+      "C28": [
+        "absolute_activity_cursor_is_stable_when_a_record_lands_between_pages"
+      ],
+      "C29": [
+        "canonical_scenario_preserves_real_balances_and_activity",
+        "activity_indexes_remain_ordered_across_the_page_boundary"
+      ]
+    },
+    "native": {
+      "registrations_prepared_from_one_read_land_within_a_directory_page": "Solana transactions name every account before signing: registrations prepared from one directory count land in the same directory page.",
+      "a_stale_directory_page_fails_only_across_a_page_boundary": "Solana transactions name every account before signing: a registration prepared from a stale count fails only when its index moved to the next directory page.",
+      "payments_prepared_from_one_read_land_within_an_activity_page": "Solana transactions name every account before signing: payments prepared from one activity count land in the same activity page.",
+      "a_stale_activity_page_fails_only_across_a_page_boundary": "Solana transactions name every account before signing: a payment prepared from a stale count fails only when the next record moved to the next activity page.",
+      "profiles_and_mints_cannot_be_substituted": "Solana instructions take explicit accounts: another user's profile or another mint in place of the expected account fails.",
+      "approval_pays_only_the_requesters_token_account": "Solana instructions take explicit accounts: an approval cannot pay a token account that is not the requester's associated token account.",
+      "initialize_creates_a_fixed_supply_mint_once": "Credits are an SPL Token mint: it has zero decimals, a program-derived mint authority, no freeze authority, and it is initialized once.",
+      "users_cannot_mint_extra_credits": "Credits are an SPL Token mint with a program-derived mint authority: a user cannot mint through the token program.",
+      "approval_recreates_a_closed_requester_token_account": "A user can close an empty SPL token account outside the app: the client recreates it idempotently before an approval pays it.",
+      "instructions_stay_well_below_the_compute_limit": "Solana limits compute units per transaction: each instruction stays well below its bound."
+    }
   }
 }

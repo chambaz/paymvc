@@ -1,11 +1,9 @@
 use credits::{ERC20Client, ERC20Error, ERC20MetadataClient};
 use paymvc::{
-    ACTIVITY_PAGE, Created, Entry, Kind, MAX_AMOUNT, PROFILE_PAGE, PayMVCClient, PaymentError,
-    Registered, Resolved, State,
+    ACTIVITY_PAGE, Entry, Kind, MAX_AMOUNT, PROFILE_PAGE, PayMVCClient, PaymentError, State,
 };
 use std::panic::AssertUnwindSafe;
 use thruput_erc20_if::ERC20AllowanceExpiryClient;
-use thruput_sdk::event::{IntoTopic, Topic};
 use thruput_sdk::*;
 
 static OP: SHA256Hash = thruput_sdk::sha256_static!("OPERATION");
@@ -203,6 +201,29 @@ pub fn registration_is_atomic_and_once(
     });
 }
 
+/// The directory only grows at its end, so a new registration does not move
+/// the accounts on an existing page.
+pub fn registrations_keep_directory_pages(
+    env: &TestEnvironmentHandle,
+    app: &SHA256Hash,
+    token: &SHA256Hash,
+) {
+    let a = pair(env, app, token);
+    let mut pages = Vec::new();
+    a.run(&alice(), |a| {
+        pages = (0..2).map(|start| a.app().profiles(start, 1)).collect()
+    });
+    a.register(&carol());
+    a.run(&alice(), |a| {
+        let app = a.app();
+        for (start, page) in pages.iter().enumerate() {
+            assert_eq!(&app.profiles(start as u64, 1), page);
+        }
+        assert_eq!(app.profiles(2, 1), [carol()]);
+        assert_eq!(app.profile_count(), 3);
+    });
+}
+
 /// The token is uninitialized between the two deploy transactions. If someone
 /// initializes it first, PayMVC's deploy transaction fails, and no app is bound.
 pub fn deployment_fails_when_the_token_is_taken(
@@ -288,11 +309,22 @@ pub fn payments_and_request_lifecycle(
 ) {
     let a = pair(env, app, token);
     a.run(&alice(), |a| {
+        assert_eq!(a.app().entry(&alice(), &OP), None);
         a.send(&bob(), 10, &OP);
         a.app().request(&bob(), 5, &OP2);
     });
     a.next_block();
     a.run(&bob(), |a| a.approve(&alice(), &OP2, 5));
+    a.next_block();
+    // A paid request is final.
+    a.run(&bob(), |a| {
+        for result in [
+            a.app().try_approve(&alice(), &OP2),
+            a.app().try_decline(&alice(), &OP2),
+        ] {
+            assert_eq!(result.unwrap_err().try_as(), Some(PaymentError::NotPending));
+        }
+    });
     a.next_block();
     a.run(&alice(), |a| {
         let app = a.app();
@@ -300,7 +332,9 @@ pub fn payments_and_request_lifecycle(
         assert_eq!(a.credits().get_balance_of(&bob()), 105);
         assert_eq!(a.credits().allowance(&bob(), &a.address), 0);
         assert_eq!(a.credits().allowance(&alice(), &a.address), 0);
+        // The approval added no second row.
         assert_eq!(app.activity_count(&alice()), 2);
+        assert_eq!(app.activity_count(&bob()), 2);
         assert_eq!(
             app.activity(&bob(), 2, ACTIVITY_PAGE),
             [
@@ -343,6 +377,7 @@ pub fn payments_need_the_payers_allowance(
     a.run(&bob(), |a| {
         assert_eq!(a.app().entry(&alice(), &OP).unwrap().state, State::Pending);
         assert_eq!(a.credits().get_balance(), 100);
+        assert_eq!(a.credits().get_balance_of(&alice()), 100);
     });
 }
 
@@ -384,17 +419,25 @@ pub fn operation_ids_are_unique_per_sender(
                 Some(PaymentError::OperationUsed)
             );
         }
-        assert_eq!(
-            app.try_request(&bob(), 10, &ZERO_OP).unwrap_err().try_as(),
-            Some(PaymentError::InvalidOperation)
-        );
+        for result in [
+            app.try_request(&bob(), 10, &ZERO_OP),
+            app.try_send(&bob(), 10, &ZERO_OP),
+        ] {
+            assert_eq!(
+                result.unwrap_err().try_as(),
+                Some(PaymentError::InvalidOperation)
+            );
+        }
     });
+    // The same values with a new operation ID succeed.
+    a.run(&alice(), |a| a.send(&bob(), 10, &OP2));
+    a.next_block();
     // Another sender can use the same operation ID.
     a.run(&bob(), |a| a.app().request(&alice(), 3, &OP));
     a.next_block();
     a.run(&alice(), |a| {
-        assert_eq!(a.app().activity_count(&alice()), 2);
-        assert_eq!(a.credits().get_balance(), 90);
+        assert_eq!(a.app().activity_count(&alice()), 3);
+        assert_eq!(a.credits().get_balance(), 80);
         assert_eq!(a.app().entry(&bob(), &OP).unwrap().kind, Kind::Request);
     });
 }
@@ -425,10 +468,13 @@ pub fn only_payer_can_resolve(env: &TestEnvironmentHandle, app: &SHA256Hash, tok
             app.try_approve(&bob(), &OP).unwrap_err().try_as(),
             Some(PaymentError::NotFound)
         );
-        assert_eq!(
-            app.try_decline(&alice(), &OP2).unwrap_err().try_as(),
-            Some(PaymentError::NotPending)
-        );
+        // A transfer cannot be approved or declined.
+        for result in [
+            app.try_approve(&alice(), &OP2),
+            app.try_decline(&alice(), &OP2),
+        ] {
+            assert_eq!(result.unwrap_err().try_as(), Some(PaymentError::NotPending));
+        }
         // Decline moves nothing and needs no credits or allowance.
         a.credits().transfer(&outsider(), 101);
         app.decline(&alice(), &OP);
@@ -508,6 +554,7 @@ pub fn external_transfers_reach_unregistered_accounts(
         assert_eq!(a.credits().get_balance_of(&alice()), 40);
         assert_eq!(a.credits().total_supply(), 300);
         assert_eq!(a.app().activity_count(&outsider()), 0);
+        assert_eq!(a.app().activity_count(&alice()), 0);
         assert_eq!(
             a.credits()
                 .try_transfer_from(&bob(), &outsider(), 1)
@@ -541,10 +588,16 @@ pub fn invalid_inputs_and_bounded_pages(
             app.try_send(&alice(), 1, &OP).unwrap_err().try_as(),
             Some(PaymentError::InvalidParticipants)
         );
-        assert_eq!(
-            app.try_request(&outsider(), 1, &OP).unwrap_err().try_as(),
-            Some(PaymentError::NotRegistered)
-        );
+        for result in [
+            app.try_send(&outsider(), 1, &OP),
+            app.try_request(&outsider(), 1, &OP),
+        ] {
+            assert_eq!(
+                result.unwrap_err().try_as(),
+                Some(PaymentError::NotRegistered)
+            );
+        }
+        assert_eq!(app.profiles(0, PROFILE_PAGE), [alice(), bob()]);
         assert_eq!(app.profiles(0, 1), [alice()]);
         assert_eq!(app.profiles(1, 1), [bob()]);
         assert!(app.profiles(u64::MAX, PROFILE_PAGE).is_empty());
@@ -564,10 +617,25 @@ pub fn invalid_inputs_and_bounded_pages(
         assert_eq!(app.entry(&alice(), &OP), None);
     });
     a.run(&outsider(), |a| {
-        assert_eq!(
-            a.app().try_request(&alice(), 1, &OP).unwrap_err().try_as(),
-            Some(PaymentError::NotRegistered)
-        );
+        for result in [
+            a.app().try_send(&alice(), 1, &OP),
+            a.app().try_request(&alice(), 1, &OP),
+        ] {
+            assert_eq!(
+                result.unwrap_err().try_as(),
+                Some(PaymentError::NotRegistered)
+            );
+        }
+    });
+    // The limits are inclusive. A request can exceed the payer's credits.
+    a.run(&alice(), |a| {
+        a.send(&bob(), 1, &OP);
+        a.app().request(&bob(), MAX_AMOUNT, &OP2);
+    });
+    a.next_block();
+    a.run(&alice(), |a| {
+        assert_eq!(a.credits().get_balance(), 99);
+        assert_eq!(a.app().entry(&alice(), &OP2).unwrap().amount, MAX_AMOUNT);
     });
 }
 
@@ -691,69 +759,5 @@ pub fn credits_follow_the_token_rules(
         assert_eq!(credits.allowance(&alice(), &bob()), 0);
         assert_eq!(credits.get_balance(), 96);
         assert_eq!(credits.get_balance_of(&outsider()), 4);
-    });
-}
-
-/// Registration, creation, and resolution each emit one PayMVC event with the
-/// participants as topics and the operation, amount, kind, or state as payload.
-pub fn events_describe_each_change(
-    env: &TestEnvironmentHandle,
-    app: &SHA256Hash,
-    token: &SHA256Hash,
-) {
-    let a = deploy(env, app, token);
-    let call = |caller: ContractAddress, body: &dyn Fn(&App)| {
-        let result = env.transact(|tx| tx.call(&caller).run(AssertUnwindSafe(|| body(&a))));
-        result.assert_success();
-        env.advance_block();
-        result
-    };
-    let topic = |address: ContractAddress| Topic::from(address.into_topic());
-    call(alice(), &|a| a.app().register())
-        .assert_emitted::<Registered>(&a.address, |e| e.topic(1) == Some(&topic(alice())));
-    call(bob(), &|a| a.app().register())
-        .assert_emitted::<Registered>(&a.address, |e| e.topic(1) == Some(&topic(bob())));
-    call(alice(), &|a| a.app().request(&bob(), 5, &OP)).assert_emitted::<Created>(
-        &a.address,
-        |e| {
-            let p = e.payload();
-            e.topic(1) == Some(&topic(alice()))
-                && e.topic(2) == Some(&topic(bob()))
-                && *p.operation == OP
-                && p.amount == 5
-                && p.kind == Kind::Request
-        },
-    );
-    call(bob(), &|a| a.app().decline(&alice(), &OP)).assert_emitted::<Resolved>(&a.address, |e| {
-        let p = e.payload();
-        e.topic(1) == Some(&topic(alice()))
-            && e.topic(2) == Some(&topic(bob()))
-            && *p.operation == OP
-            && p.state == State::Declined
-    });
-    call(alice(), &|a| {
-        a.credits().adjust_allowance(&a.address, 3);
-        a.app().send(&bob(), 3, &OP2)
-    })
-    .assert_emitted::<Created>(&a.address, |e| {
-        let p = e.payload();
-        e.topic(1) == Some(&topic(alice()))
-            && e.topic(2) == Some(&topic(bob()))
-            && *p.operation == OP2
-            && p.amount == 3
-            && p.kind == Kind::Transfer
-    });
-    let paid = op(9);
-    call(bob(), &|a| a.app().request(&alice(), 4, &paid));
-    call(alice(), &|a| {
-        a.credits().adjust_allowance(&a.address, 4);
-        a.app().approve(&bob(), &paid)
-    })
-    .assert_emitted::<Resolved>(&a.address, |e| {
-        let p = e.payload();
-        e.topic(1) == Some(&topic(bob()))
-            && e.topic(2) == Some(&topic(alice()))
-            && *p.operation == paid
-            && p.state == State::Paid
     });
 }

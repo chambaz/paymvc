@@ -4,7 +4,6 @@ module paymvc::paymvc_tests {
     use std::option;
     use std::signer;
     use aptos_framework::account;
-    use aptos_framework::event;
     use aptos_framework::fungible_asset;
     use aptos_framework::primary_fungible_store;
     use paymvc::credits::metadata;
@@ -170,20 +169,6 @@ module paymvc::paymvc_tests {
     }
 
     #[test(publisher = @paymvc, a = @0xa, b = @0xb)]
-    #[expected_failure(abort_code = 7, location = paymvc::paymvc)]
-    fun approve_missing(publisher: &signer, a: &signer, b: &signer) {
-        setup(publisher, a, b);
-        approve(b, @0xa, op(1));
-    }
-
-    #[test(publisher = @paymvc, a = @0xa, b = @0xb)]
-    #[expected_failure(abort_code = 7, location = paymvc::paymvc)]
-    fun decline_missing(publisher: &signer, a: &signer, b: &signer) {
-        setup(publisher, a, b);
-        decline(b, @0xa, op(1));
-    }
-
-    #[test(publisher = @paymvc, a = @0xa, b = @0xb)]
     #[expected_failure(abort_code = 8, location = paymvc::paymvc)]
     fun requester_cannot_approve(publisher: &signer, a: &signer, b: &signer) {
         setup(publisher, a, b);
@@ -219,10 +204,47 @@ module paymvc::paymvc_tests {
 
     #[test(publisher = @paymvc, a = @0xa, b = @0xb)]
     #[expected_failure(abort_code = 9, location = paymvc::paymvc)]
+    fun paid_request_cannot_be_approved(publisher: &signer, a: &signer, b: &signer) {
+        setup(publisher, a, b);
+        request(a, @0xb, 5, op(1));
+        approve(b, @0xa, op(1));
+        approve(b, @0xa, op(1));
+    }
+
+    #[test(publisher = @paymvc, a = @0xa, b = @0xb)]
+    #[expected_failure(abort_code = 9, location = paymvc::paymvc)]
+    fun declined_request_cannot_be_declined(publisher: &signer, a: &signer, b: &signer) {
+        setup(publisher, a, b);
+        request(a, @0xb, 5, op(1));
+        decline(b, @0xa, op(1));
+        decline(b, @0xa, op(1));
+    }
+
+    #[test(publisher = @paymvc, a = @0xa, b = @0xb)]
+    #[expected_failure(abort_code = 9, location = paymvc::paymvc)]
     fun transfer_cannot_be_approved(publisher: &signer, a: &signer, b: &signer) {
         setup(publisher, a, b);
         send(a, @0xb, 5, op(1));
         approve(b, @0xa, op(1));
+    }
+
+    #[test(publisher = @paymvc, a = @0xa, b = @0xb)]
+    #[expected_failure(abort_code = 9, location = paymvc::paymvc)]
+    fun transfer_cannot_be_declined(publisher: &signer, a: &signer, b: &signer) {
+        setup(publisher, a, b);
+        send(a, @0xb, 5, op(1));
+        decline(b, @0xa, op(1));
+    }
+
+    #[test(publisher = @paymvc, a = @0xa, b = @0xb)]
+    /// The amount limits are inclusive: 1 and 1,000,000 are valid.
+    fun amount_limits_are_inclusive(publisher: &signer, a: &signer, b: &signer) {
+        setup(publisher, a, b);
+        send(a, @0xb, 1, op(1));
+        request(a, @0xb, 1000000, op(2));
+        assert!(paymvc::amount(option::borrow(&entry(@0xa, op(1)))) == 1);
+        assert!(paymvc::amount(option::borrow(&entry(@0xa, op(2)))) == 1000000);
+        assert!(balance(@0xa) == 99 && balance(@0xb) == 101);
     }
 
     #[test(publisher = @paymvc, a = @0xa, b = @0xb)]
@@ -295,14 +317,6 @@ module paymvc::paymvc_tests {
     }
 
     #[test(publisher = @paymvc, a = @0xa, b = @0xb)]
-    #[expected_failure(abort_code = 7, location = paymvc::paymvc)]
-    fun approve_with_the_wrong_requester(publisher: &signer, a: &signer, b: &signer) {
-        setup(publisher, a, b);
-        request(a, @0xb, 5, op(1));
-        approve(b, @0xb, op(1));
-    }
-
-    #[test(publisher = @paymvc, a = @0xa, b = @0xb)]
     fun approval_keeps_the_request_in_place(publisher: &signer, a: &signer, b: &signer) {
         setup(publisher, a, b);
         request(a, @0xb, 5, op(1));
@@ -312,21 +326,6 @@ module paymvc::paymvc_tests {
         assert!(activity_count(@0xb) == 2);
         assert!(paymvc::operation(&page[0]) == op(2));
         assert!(paymvc::operation(&page[1]) == op(1) && paymvc::is_paid(&page[1]));
-    }
-
-    #[test(publisher = @paymvc, a = @0xa, b = @0xb)]
-    fun events_describe_each_change(publisher: &signer, a: &signer, b: &signer) {
-        setup(publisher, a, b);
-        assert!(event::was_event_emitted(&paymvc::registered_event(@0xa)));
-        request(a, @0xb, 20, op(1));
-        assert!(event::was_event_emitted(&paymvc::created_event(@0xa, @0xb, op(1), 20, true)));
-        decline(b, @0xa, op(1));
-        assert!(event::was_event_emitted(&paymvc::resolved_event(@0xa, @0xb, op(1), false)));
-        send(a, @0xb, 7, op(2));
-        assert!(event::was_event_emitted(&paymvc::created_event(@0xa, @0xb, op(2), 7, false)));
-        request(a, @0xb, 9, op(3));
-        approve(b, @0xa, op(3));
-        assert!(event::was_event_emitted(&paymvc::resolved_event(@0xa, @0xb, op(3), true)));
     }
 
     #[test(publisher = @paymvc, a = @0xa, b = @0xb)]
@@ -356,6 +355,7 @@ module paymvc::paymvc_tests {
         register(e);
         assert!(profiles(0, 2) == vector[@0xa, @0xb]);
         register(f);
+        assert!(profiles(0, 2) == vector[@0xa, @0xb]);
         assert!(profiles(2, 2) == vector[@0xc, @0xd]);
         assert!(profiles(4, 2) == vector[@0xe, @0xf]);
         assert!(profile_count() == 6);

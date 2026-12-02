@@ -22,5 +22,78 @@
     "aptos-cli": "9.6.0",
     "node": "24.21.0",
     "@aptos-labs/ts-sdk": "7.5.0"
+  },
+  "contractTests": {
+    "files": ["contracts/tests/paymvc_tests.move"],
+    "cases": {
+      "C01": [
+        "canonical",
+        "credits_have_zero_decimals_and_one_allocation_each"
+      ],
+      "C02": {
+        "excluded": "register takes the account as a &signer, and a test cannot forge a signer for another account."
+      },
+      "C03": ["already_registered"],
+      "C04": [
+        "directory_pages_in_registration_order",
+        "directory_pages_across_many_accounts"
+      ],
+      "C05": [
+        "empty_profile_page",
+        "oversized_profile_page",
+        "empty_activity_page",
+        "oversized_activity_page"
+      ],
+      "C06": ["directory_pages_across_many_accounts"],
+      "C07": ["canonical"],
+      "C08": ["zero_amount"],
+      "C09": ["excessive_amount", "amount_limits_are_inclusive"],
+      "C10": ["insufficient_send"],
+      "C11": {
+        "excluded": "send and approve move credits only from the &signer argument. No argument names the account to debit, and a test cannot forge a signer for another account."
+      },
+      "C12": ["self_payment"],
+      "C13": [
+        "unregistered_sender",
+        "unregistered_recipient",
+        "request_to_unregistered_payer"
+      ],
+      "C14": ["operation_used"],
+      "C15": ["activity_cursor_is_stable"],
+      "C16": ["zero_operation", "short_operation", "long_operation"],
+      "C17": ["request_reserves_no_funds_and_external_transfers_work"],
+      "C18": [
+        "requester_cannot_approve",
+        "requester_cannot_decline",
+        "stranger_cannot_approve",
+        "stranger_cannot_decline"
+      ],
+      "C19": ["canonical"],
+      "C20": [
+        "canonical",
+        "request_reserves_no_funds_and_external_transfers_work"
+      ],
+      "C21": ["insufficient_approval"],
+      "C22": [
+        "paid_is_terminal",
+        "paid_request_cannot_be_approved",
+        "declined_is_terminal",
+        "declined_request_cannot_be_declined"
+      ],
+      "C23": ["paid_is_terminal", "declined_is_terminal"],
+      "C24": ["transfer_cannot_be_approved", "transfer_cannot_be_declined"],
+      "C25": [
+        "canonical",
+        "request_reserves_no_funds_and_external_transfers_work"
+      ],
+      "C26": ["entry_lookup"],
+      "C27": [
+        "activity_cursor_is_stable",
+        "approval_keeps_the_request_in_place"
+      ],
+      "C28": ["activity_cursor_is_stable"],
+      "C29": ["approval_keeps_the_request_in_place"]
+    },
+    "native": {}
   }
 }
