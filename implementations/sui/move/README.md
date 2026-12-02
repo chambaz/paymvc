@@ -115,6 +115,15 @@ The Sui package manager does not publish to an ephemeral local chain with `ptb -
 
 ## 7. Verification
 
+`npm test` runs the Move contract tests in [`contracts/tests/paymvc_tests.move`](contracts/tests/paymvc_tests.move) with `sui move test --path contracts`, then the client unit tests. [`docs/testing.md`](../../../docs/testing.md#contract-tests) lists the contract cases, and `contractTests` in [`implementation.json`](implementation.json) maps each case to its tests.
+
+Two cases are excluded, because Sui makes them impossible to call:
+
+- **C02** The caller is `ctx.sender()`, so a call cannot register another account.
+- **C11** `send` and `approve` take a coin that the signer owns, so no call can debit another account.
+
+A send or approval without enough credits cannot build its coin, so the transaction fails before PayMVC runs. The tests for C10 and C21 show this failed withdrawal in the test scenario. Two native tests check that `approve` rejects a coin whose value is not the request amount.
+
 ```sh
 npm run test:live
 npm run test:live:browser
