@@ -10,8 +10,10 @@ import { canonicalScenario, type User } from "../conformance/scenario";
 import { parseDeployment, server, deploymentKey } from "../../src/chain/config";
 import {
   accountFor,
+  entryId,
   newSession,
   loadSession,
+  operationId,
   type Session,
 } from "../../src/chain/session";
 import {
@@ -22,6 +24,7 @@ import {
   readDashboard,
   readEntry,
   operationBytes,
+  view,
 } from "../../src/chain/payments";
 import { transact, RevertedTransaction } from "../../src/chain/transactions";
 
@@ -363,6 +366,46 @@ test("second tab cannot write and private files cannot be served", async ({
   ).toBeDisabled();
   expect((await request.get("/.local/local-deployer.json")).status()).toBe(403);
   await second.close();
+});
+
+// Registrations and payments sent at the same time, some to one account, all land.
+// No write depends on a value that the client read before signing.
+test("concurrent registrations and payments to one account all land", async () => {
+  test.skip(live, "Additional fixtures use the local faucet.");
+  test.setTimeout(180_000);
+  const c = config();
+  const sessions = Array.from({ length: 4 }, () => newSession(c));
+  const app = (s: Session) =>
+    payments(
+      c,
+      s,
+      () => save(`.local/concurrent-${accountFor(s).address}.json`, s),
+      () => {},
+    );
+  await Promise.all(sessions.map((s) => fund(accountFor(s).address)));
+  await Promise.all(sessions.map((s) => app(s).setup()));
+  const [recipient, ...payers] = sessions;
+  await Promise.all(
+    payers.map((s) => {
+      const operation = operationId();
+      return app(s).execute({
+        action: "send",
+        recipient: accountFor(recipient!).address,
+        amount: "1",
+        id: entryId(accountFor(s).address, operation),
+        operation,
+      });
+    }),
+  );
+  const dashboard = await readDashboard(c, recipient!);
+  expect(dashboard.balance).toBe(103n);
+  expect(dashboard.count).toBe(3n);
+  for (const s of payers) {
+    expect(await view(c, "paymvc::registered", [accountFor(s).address])).toBe(
+      true,
+    );
+    expect((await readDashboard(c, s)).balance).toBe(99n);
+  }
 });
 
 test("failed payments roll back state and competing resolutions settle once", async () => {

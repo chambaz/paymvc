@@ -1,4 +1,5 @@
 import {
+  AptosApiError,
   Hex,
   type LedgerInfo,
   type SimpleTransaction,
@@ -72,8 +73,14 @@ export async function view(
     })
   )[0];
 }
-const registered = async (c: Deployment, account: string) =>
-  z.boolean().parse(await view(c, "paymvc::registered", [account]));
+const registered = async (
+  c: Deployment,
+  account: string,
+  ledgerVersion?: bigint,
+) =>
+  z
+    .boolean()
+    .parse(await view(c, "paymvc::registered", [account], ledgerVersion));
 /** The entry `(from, operation)`, or undefined if it does not exist. */
 export async function readEntry(
   c: Deployment,
@@ -168,8 +175,10 @@ async function checkDeployment(c: Deployment) {
     })
     .parse(registry);
   const asset = z.object({ inner: address }).parse(metadata);
-  // Policy 2 is immutable: the code at this address can never change. The immutable
-  // package must hold exactly both modules, so no upgradable package can add a mint path.
+  // Policy 2 is immutable: these modules can never change, and no other module can be
+  // added to this package. The code object's owner can still publish another package at
+  // the address, but its modules cannot reach PayMVC's resources or call `credits::mint`,
+  // whose `package` visibility the compiler fixed to this package's modules.
   const immutable = packages.packages.find(
     (p) => p.name === "paymvc" && p.upgrade_policy.policy === 2,
   );
@@ -179,16 +188,37 @@ async function checkDeployment(c: Deployment) {
     credits !== c.modules.credits ||
     paymvc !== c.modules.paymvc ||
     asset.inner !== c.metadata ||
-    packages.packages.length !== 1 ||
     modules?.join() !== "credits,paymvc"
   )
     throw new Error(
       "Deployment verification failed. Check the network and application configuration.",
     );
 }
-export async function readContacts(c: Deployment, s: Session, start: bigint) {
-  // Read the count and the pages at one ledger version, so they agree.
-  const version = BigInt((await latestLedger(c)).ledger_version);
+/**
+ * Runs `read` at the latest ledger version, so all its views agree. A load-balanced
+ * endpoint can send a view to a node that has not reached that version yet, so a failed
+ * read runs once more at a fresh version.
+ */
+async function atOneVersion<T>(
+  c: Deployment,
+  read: (version: bigint) => Promise<T>,
+) {
+  const attempt = async () =>
+    read(BigInt((await latestLedger(c)).ledger_version));
+  return attempt().catch((error: unknown) => {
+    if (error instanceof AptosApiError && error.status === 404)
+      return attempt();
+    throw error;
+  });
+}
+export const readContacts = (c: Deployment, s: Session, start: bigint) =>
+  atOneVersion(c, (version) => contactsAt(c, s, start, version));
+async function contactsAt(
+  c: Deployment,
+  s: Session,
+  start: bigint,
+  version: bigint,
+) {
   const count = BigInt(
     integer.parse(await view(c, "paymvc::profile_count", [], version)),
   );
@@ -212,10 +242,16 @@ export async function readContacts(c: Deployment, s: Session, start: bigint) {
   }
   return { addresses, next: cursor < count ? cursor : undefined };
 }
-export async function readDashboard(c: Deployment, s: Session, limit = 50) {
+export const readDashboard = (c: Deployment, s: Session, limit = 50) =>
+  atOneVersion(c, (version) => dashboardAt(c, s, limit, version));
+/** The balance, count, and pages at one ledger version, so they agree. */
+async function dashboardAt(
+  c: Deployment,
+  s: Session,
+  limit: number,
+  version: bigint,
+) {
   const owner = accountFor(s).address;
-  // Read every view at one ledger version, so the balance, count, and pages agree.
-  const version = BigInt((await latestLedger(c)).ledger_version);
   const [balance, count] = await Promise.all([
     readBalance(c, owner, version),
     view(c, "paymvc::activity_count", [owner], version),
@@ -332,7 +368,7 @@ export function payments(
           progress,
           "setup:register",
           (ledger) => buildCall(c, s, ledger, "register"),
-          async () => !(await registered(c, owner)),
+          async (version) => !(await registered(c, owner, version)),
         );
         if (!(await registered(c, owner))) throw new ResultPending();
       }
@@ -412,7 +448,7 @@ export function payments(
               : [key.from, operationBytes(key.operation)],
           );
         },
-        async () => !(await check()),
+        async (version) => !(await check(version)),
       );
       const committed = s.journal[label]?.committedVersion;
       if (!(await check(committed ? BigInt(committed) : undefined)))

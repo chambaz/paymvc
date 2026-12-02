@@ -1,6 +1,8 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import {
   AccountAddress,
+  AptosApiError,
+  AptosApiType,
   ChainId,
   EntryFunction,
   RawTransaction,
@@ -91,7 +93,6 @@ function savedSend(s: Session, label: string) {
   s.journal[label] = {
     raw: Hex.fromHexInput(generateSignedTransaction(signed)).toString(),
     hash: generateUserTransactionHash(signed),
-    preparedVersion: "10",
     confirmed: false,
   };
 }
@@ -188,6 +189,35 @@ it("reads the whole dashboard at one ledger version with an absolute cursor", as
   ]);
   for (const [args] of client.view.mock.calls)
     expect(args.options).toEqual({ ledgerVersion: 42n });
+});
+
+it("reads once more at a fresh version when a node has not reached the first", async () => {
+  const s = newSession(c);
+  views.balance = "100";
+  views.activity_count = "0";
+  client.getLedgerInfo
+    .mockResolvedValueOnce({ chain_id: 2, ledger_version: "42" })
+    .mockResolvedValueOnce({ chain_id: 2, ledger_version: "43" });
+  client.view.mockRejectedValueOnce(
+    new AptosApiError({
+      apiType: AptosApiType.FULLNODE,
+      aptosRequest: { url: c.rpcUrl, method: "POST" },
+      aptosResponse: {
+        status: 404,
+        statusText: "Not Found",
+        data: {
+          message: "Ledger version not found",
+          error_code: "version_not_found",
+        },
+        url: c.rpcUrl,
+        headers: {},
+      },
+    }),
+  );
+  expect((await readDashboard(c, s)).balance).toBe(100n);
+  expect(client.view.mock.calls.at(-1)![0].options).toEqual({
+    ledgerVersion: 43n,
+  });
 });
 
 it("maps Move enums and the entry key to a stable row ID", async () => {

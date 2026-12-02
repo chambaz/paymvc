@@ -321,6 +321,43 @@ module paymvc::paymvc_tests {
         request(a, @0xb, 20, op(1));
         assert!(event::was_event_emitted(&paymvc::created_event(@0xa, @0xb, op(1), 20, true)));
         decline(b, @0xa, op(1));
-        assert!(event::was_event_emitted(&paymvc::resolved_event(@0xa, op(1), false)));
+        assert!(event::was_event_emitted(&paymvc::resolved_event(@0xa, @0xb, op(1), false)));
+        send(a, @0xb, 7, op(2));
+        assert!(event::was_event_emitted(&paymvc::created_event(@0xa, @0xb, op(2), 7, false)));
+        request(a, @0xb, 9, op(3));
+        approve(b, @0xa, op(3));
+        assert!(event::was_event_emitted(&paymvc::resolved_event(@0xa, @0xb, op(3), true)));
+    }
+
+    #[test(publisher = @paymvc, a = @0xa, b = @0xb)]
+    #[expected_failure(abort_code = 10, location = paymvc::paymvc)]
+    fun empty_activity_page(publisher: &signer, a: &signer, b: &signer) {
+        setup(publisher, a, b);
+        activity(@0xa, 1, 0);
+    }
+
+    #[test(publisher = @paymvc, a = @0xa, b = @0xb)]
+    #[expected_failure(abort_code = 8, location = paymvc::paymvc)]
+    fun requester_cannot_decline(publisher: &signer, a: &signer, b: &signer) {
+        setup(publisher, a, b);
+        request(a, @0xb, 5, op(1));
+        decline(a, @0xa, op(1));
+    }
+
+    #[test(publisher = @paymvc, a = @0xa, b = @0xb, c = @0xc, d = @0xd, e = @0xe, f = @0xf)]
+    /// Pages across six accounts stay in registration order, and a registration
+    /// between two page reads only appends.
+    fun directory_pages_across_many_accounts(
+        publisher: &signer, a: &signer, b: &signer, c: &signer, d: &signer, e: &signer, f: &signer
+    ) {
+        setup(publisher, a, b);
+        register(c);
+        register(d);
+        register(e);
+        assert!(profiles(0, 2) == vector[@0xa, @0xb]);
+        register(f);
+        assert!(profiles(2, 2) == vector[@0xc, @0xd]);
+        assert!(profiles(4, 2) == vector[@0xe, @0xf]);
+        assert!(profile_count() == 6);
     }
 }

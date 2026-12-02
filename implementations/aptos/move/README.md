@@ -22,7 +22,7 @@ The local launcher disables Aptos telemetry and host disk metrics. Disk-metric c
 
 The package has two Move modules:
 
-- [`paymvc::credits`](contracts/sources/credits.move): the fungible asset. It keeps the `MintRef` in a private resource. Its `mint` function is `friend` to `paymvc::paymvc` only.
+- [`paymvc::credits`](contracts/sources/credits.move): the fungible asset. It keeps the `MintRef` in a private resource. Its `mint` function has `package` visibility, which the compiler turns into a friend list of this package's modules, so only `paymvc::paymvc` can call it.
 - [`paymvc::paymvc`](contracts/sources/paymvc.move): the app. It holds the directory and the entries, and calls `credits::mint` only in `register`.
 
 | Function            | Signature                                                                               |
@@ -44,8 +44,13 @@ The package has two Move modules:
 
 Storage:
 
-- The `App` resource at the package address holds the directory, `Table<u64, address>` with a count, and all entries, `Table<EntryKey, Entry>`, keyed by `(from, operation)`. There is no global entry counter.
+- The `Directory` resource at the package address holds the registered addresses, `Table<u64, address>`, and their count.
+- The `Entries` resource holds all entries, `Table<EntryKey, Entry>`, keyed by `(from, operation)`. There is no global entry counter.
 - Each registered address holds a `Profile` resource with its activity, `Table<u64, EntryKey>` with a count. `activity(account, before, limit)` returns the entries with history index below `before`, newest first. The client starts with `before = activity_count`, so a new entry cannot shift a later page.
+
+A send or a request adds three table items: the entry and one activity item for each participant. Approve and decline change the entry in place. Each new item pays a storage deposit, which is refunded only when the item is deleted; PayMVC never deletes one.
+
+Aptos runs a block's transactions in parallel (Block-STM). It records what each transaction reads and writes, and runs a transaction again when an earlier one in the block wrote data that it read. A resource is one value to Block-STM, and a new table item is its own value. So the directory count lives apart from the entries: every registration writes `Directory`, and payments read only the `Entries` table handle, which never changes. A registration therefore makes only other registrations in its block run again. Payments between different accounts write different table items and `Profile` resources and do not conflict. The counts are not aggregators, because each count is also the key of the next table item, and reading an aggregator's value removes its parallelism.
 
 Errors are numbered constants with doc comments, so the node shows the name and text in `vm_status`: `E_ALREADY_REGISTERED` (1), `E_NOT_REGISTERED` (2), `E_INVALID_PARTICIPANTS` (3), `E_INVALID_AMOUNT` (4), `E_INVALID_OPERATION` (5), `E_OPERATION_USED` (6), `E_NOT_FOUND` (7), `E_UNAUTHORIZED` (8), `E_NOT_PENDING` (9), `E_INVALID_PAGE` (10). Insufficient credits abort in `0x1::fungible_asset` and roll back the whole transaction.
 
@@ -59,14 +64,14 @@ Frontend:
 
 - `src/chain/config.ts`: deployment record, RPC client, uncached ledger reads, APT formatting.
 - `src/chain/session.ts`: one Ed25519 key, deployment-bound storage, intent validation, exact amounts, 32-byte operation IDs, and entry IDs (`"<from>:<operation>"`).
-- `src/chain/transactions.ts`: signing, saved signed bytes, hash reconciliation, and expiry checks.
+- `src/chain/transactions.ts`: signing, saved signed bytes, hash reconciliation, and the sequence-number proof.
 - `src/chain/errors.ts`: names the PayMVC error in a failed simulation, for example "Choose a different, registered PayMVC account." for `E_NOT_REGISTERED`.
 - `src/chain/payments.ts`: view calls and entry-function construction for registration, payments, balances, and activity.
 - `src/app.tsx`: maps chain data to the shared view.
 
 Operation IDs go to the contract as bytes. The TypeScript SDK encodes a string argument for `vector<u8>` as UTF-8 text, so `operationBytes` converts the hex ID first.
 
-[Payments](src/chain/payments.ts) reads actual fungible-asset balances. The dashboard reads the balance, the activity count, and every activity page at one ledger version from `latestLedger`, which bypasses the SDK's ledger cache. The UI reads five contacts and 50 activity entries initially. Requests reserve no funds. Only the intended payer can resolve a pending request; approval transfers the amount and changes its state atomically.
+[Payments](src/chain/payments.ts) reads actual fungible-asset balances. The dashboard reads the balance, the activity count, and every activity page at one ledger version from `latestLedger`, which bypasses the SDK's ledger cache. A load-balanced endpoint can send a view to a node that has not reached that version yet, so a failed read runs once more at a fresh version. The UI reads five contacts and 50 activity entries initially. Requests reserve no funds. Only the intended payer can resolve a pending request; approval transfers the amount and changes its state atomically.
 
 Successful immutable-package verification is shared within the page session. Reload or a new deployment configuration triggers verification again. Failed verification is never cached.
 
@@ -86,32 +91,43 @@ The estimated starting budget is 0.1 APT. Fee estimates can change. Application 
 
 The general policy is in [transaction recovery](../../../docs/recovery.md).
 
-[Transactions](src/chain/transactions.ts) saves the signed BCS transaction, hash, and preparation ledger version before submission. Storage failure stops submission. Recovery checks or resubmits those exact signed bytes. A timeout does not create a replacement payment.
+[Transactions](src/chain/transactions.ts) saves the signed BCS transaction and its hash before submission. Storage failure stops submission. Recovery checks or resubmits those exact signed bytes. A timeout does not create a replacement payment.
 
 Confirmation requires a committed successful user transaction and the expected application state: `entry(from, operation)` shows the expected participants, amount, kind, and state. The contract rejects a second entry with the same `(from, operation)` (`E_OPERATION_USED`), so a retry cannot pay twice. Reorganizations do not apply: Aptos consensus gives finality when a transaction commits, so the application does not use an EVM-style confirmation count. Reads after a commit use its ledger version, so a lagging node cannot hide the result. The transaction wait is bounded to 30 seconds. Failed reads retain the last displayed balance.
 
 Before signing, the client checks that the wallet holds the maximum gas fee and simulates the call. A failed simulation is shown by its PayMVC error name, and nothing is signed. A submission that the node refuses for lack of APT keeps the saved bytes and asks for funds; the same bytes can still succeed.
 
-Application transactions expire ten minutes after the ledger time read during preparation, so a wrong device clock does not change expiry. A sequence-number transaction has a faster proof too: if the account's committed transaction at the saved sequence number has another hash, the saved one can never commit, and the client allows a new attempt at once. Otherwise, proven expiry requires committed ledger time past the signed expiry, retained history covering preparation, a second absent-hash lookup, and current state without the operation's effect. Pruned or unavailable history leaves the outcome unknown. When the expected entry or registration is already on chain, it confirms the saved transaction directly. Definitive failure or proven expiry requires an explicit retry.
+Application transactions expire ten minutes after the ledger time read during preparation, so a wrong device clock does not change expiry.
 
-The contract emits `Registered`, `Created`, and `Resolved` events (`#[event]`). The app reads state, not events; the events let explorers and indexers follow payments.
+When the node does not know the saved hash, the client proves the outcome from the account's sequence number, which needs no transaction history. It reads the latest ledger, then reads the sender's `0x1::account::Account` sequence number and the operation's effect at that same version, so the reads agree even behind a load balancer:
+
+- **Sequence number not yet used, and ledger time past expiry.** The transaction can never commit. The client allows a new attempt.
+- **Sequence number used.** Some transaction consumed it. If the node still has history, the transaction at that sequence number names which one. Otherwise state decides: PayMVC effects are never undone, so an effect that is absent at that version proves that the saved transaction did not apply.
+- **Otherwise.** The client sends the same signed bytes again.
+
+This is the Aptos form of EVM's "nonce passed" check. When the expected entry or registration is already on chain, the client confirms the saved transaction directly. Definitive failure or proven expiry requires an explicit retry.
+
+Transactions use sequence numbers, not orderless transactions. Orderless transactions must expire within 100 seconds, but they have no sequence number, so the only proof would be ledger time plus an absent effect. Each session has one writer, so sequence numbers cost nothing here. Aptos also supports fee-payer transactions, where another account pays gas. PayMVC does not use them, because each user funds a disposable wallet and a sponsor would need a server key.
+
+The contract emits `Registered`, `Created`, and `Resolved` events (`#[event]`). `Resolved` names the requester and the payer. The app reads state, not events; the events let explorers and indexers follow payments.
 
 Web Locks protect writes across tabs. Reset removes only the current local session after confirmation; it does not cancel pending transactions or erase chain state.
 
 ## 6. Deploy
 
 ```sh
-aptos move publish --package-dir contracts --named-addresses paymvc=<deployer> --private-key-file <key> --url https://api.testnet.aptoslabs.com --assume-yes
+aptos move deploy-object --package-dir contracts --address-name paymvc --private-key-file <key> --url https://api.testnet.aptoslabs.com --assume-yes
 ```
 
 `npm run deploy` runs that command for you:
 
 1. It creates `.local/testnet-deployer.json` if needed and prints its address.
-2. If the package is not yet published, it checks that the deployer holds at least 0.1 APT. If not, it prints the amount needed and stops. Publishing used 64,059 gas units, about 0.064 APT.
-3. It runs `aptos move publish` with a temporary CLI profile under `.local/` (mode 0600), removed afterwards. The profile holds the key and the endpoint, so neither appears on a command line. `RPC_URL` can select a keyed endpoint. `Move.toml` sets `upgrade_policy = "immutable"`.
-4. It finds the publish transaction among the deployer's first transactions, compiles the source for the deployer's address and checks that both published modules match it byte for byte, verifies the chain ID, the asset metadata, and the immutable policy, and writes `public/deployment.json`. The browser repeats the module hash and policy checks once per page load, and requires that the immutable package holds exactly `credits` and `paymvc`.
+2. If `public/deployment.json` exists, it verifies that deployment again and publishes nothing. If the record is not a code-object publication by this deployer, or the lookup fails, it stops. `npm run deploy -- --replace` publishes a new deployment instead.
+3. Before it publishes, it checks that the deployer holds at least 0.1 APT. If not, it prints the amount needed and stops. Publishing used 77,093 gas units, about 0.077 APT.
+4. It runs `aptos move deploy-object` with a temporary CLI profile under `.local/` (mode 0600), removed afterwards. The profile holds the key and the endpoint, so neither appears on a command line. `RPC_URL` can select a keyed endpoint. `Move.toml` sets `upgrade_policy = "immutable"`.
+5. It reads the publication's hash from the CLI's JSON output and the code object's address from its `Publish` event, compiles the source for that address, and checks that both published modules match it byte for byte. Then it verifies the chain ID, the asset metadata, and the immutable policy, and writes `public/deployment.json`. The browser repeats the module hash and policy checks once per page load.
 
-A rerun after publication skips step 3 and verifies again. A second publication of the same immutable package fails on-chain, so a rerun cannot replace the code. A new deployment needs a new deployer address. The session key includes the package address and publish hash, so a new deployment gets new sessions. Keep `.local/` private.
+`deploy-object` publishes into a new object whose address derives from the deployer's address and sequence number. So each deployment has its own address, and the same deployer can publish again without a new key. The package is immutable, so nobody can change `credits` or `paymvc`. The object's owner, the deployer, can still publish another package at that address. Such a package cannot reach PayMVC's resources or call `credits::mint`, so the browser checks only the `paymvc` package and ignores others. The session key includes the package address and publish hash, so a new deployment gets new sessions. Keep `.local/` private.
 
 `LOCAL=1 npm run deploy` does the same against the local node; `npm run local` runs it for you.
 
