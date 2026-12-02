@@ -204,6 +204,24 @@ module paymvc::paymvc_tests {
 
     #[test(publisher = @paymvc, a = @0xa, b = @0xb)]
     #[expected_failure(abort_code = 9, location = paymvc::paymvc)]
+    fun paid_request_cannot_be_approved(publisher: &signer, a: &signer, b: &signer) {
+        setup(publisher, a, b);
+        request(a, @0xb, 5, op(1));
+        approve(b, @0xa, op(1));
+        approve(b, @0xa, op(1));
+    }
+
+    #[test(publisher = @paymvc, a = @0xa, b = @0xb)]
+    #[expected_failure(abort_code = 9, location = paymvc::paymvc)]
+    fun declined_request_cannot_be_declined(publisher: &signer, a: &signer, b: &signer) {
+        setup(publisher, a, b);
+        request(a, @0xb, 5, op(1));
+        decline(b, @0xa, op(1));
+        decline(b, @0xa, op(1));
+    }
+
+    #[test(publisher = @paymvc, a = @0xa, b = @0xb)]
+    #[expected_failure(abort_code = 9, location = paymvc::paymvc)]
     fun transfer_cannot_be_approved(publisher: &signer, a: &signer, b: &signer) {
         setup(publisher, a, b);
         send(a, @0xb, 5, op(1));
@@ -337,6 +355,7 @@ module paymvc::paymvc_tests {
         register(e);
         assert!(profiles(0, 2) == vector[@0xa, @0xb]);
         register(f);
+        assert!(profiles(0, 2) == vector[@0xa, @0xb]);
         assert!(profiles(2, 2) == vector[@0xc, @0xd]);
         assert!(profiles(4, 2) == vector[@0xe, @0xf]);
         assert!(profile_count() == 6);

@@ -38,7 +38,7 @@
         "testDirectoryRegistrationIsAtomicAndUnique"
       ],
       "C04": ["testDirectoryBoundedStablePages"],
-      "C05": ["testDirectoryBoundedStablePages"],
+      "C05": ["testDirectoryBoundedStablePages", "testActivityCursorIsStable"],
       "C06": ["testDirectoryBoundedStablePages"],
       "C07": ["testSendCreatesPaidTransferInOneCall"],
       "C08": ["testCanonicalValidationErrors", "testSendValidatesBeforePaying"],

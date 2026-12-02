@@ -181,9 +181,9 @@ npm run test:e2e
 npm run test:conformance
 ```
 
-`npm test` runs the native contract tests and the unit tests in `tests/unit/` and `tests/conformance/`. `npm run contracts:test` builds both RV32 artifacts and runs the same contract scenarios against them. Report native and RV32 results separately. Neither needs a node.
+`npm test` runs the native contract tests and the unit tests in `tests/unit/` and `tests/conformance/`. `npm run contracts:test` builds both RV32 artifacts and runs the same contract scenarios against them. Report native and RV32 results separately. Neither needs a node. The first native build downloads the SDK's test executor. Set `HOGD_DOWNLOAD_CACHE_DIR` to keep that download outside `target/`.
 
-[`docs/testing.md`](../../../docs/testing.md#contract-tests) lists the contract cases. `contractTests` in `implementation.json` maps each case to the tests that cover it. It also lists the native tests, which test a Thruput difference: same-block lock conflicts, the allowance in each payment batch, the page size, the deployment binding, and the credits token. The first native build downloads the SDK's test executor. Set `HOGD_DOWNLOAD_CACHE_DIR` to keep that download outside `target/`.
+[`docs/testing.md`](../../../docs/testing.md#contract-tests) lists the contract cases. `contractTests` in `implementation.json` maps each case to the tests that cover it. It also lists the native tests, which test a Thruput difference: same-block lock conflicts, the allowance in each payment batch, the page size, the deployment binding, and the credits token. For C05, pages are stricter than 50: the return buffer limits `profiles` to 25 addresses and `activity` to 5 entries, so the tests reject limits above those.
 
 Browser tests in `tests/e2e/` run against a local node. Playwright starts `npm run local` and the tests read `public/local.json`; they never contact Futurenet. The canonical scenario runs on desktop and mobile with real transactions. The tests fund each user from the local deployer key. Traces are off to keep keys out of artifacts. `npm run test:conformance` compares the shared files, the test snapshots, and the committed evidence with the repository, so it runs only inside the repository.
 

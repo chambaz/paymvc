@@ -40,7 +40,7 @@
       "C03": ["registration_cannot_repeat_allocation"],
       "C04": ["registration_cannot_repeat_allocation"],
       "C05": {
-        "excluded": "Solana programs return no data, so there is no directory read instruction that takes a limit. The client reads the directory accounts and limits each read to 1 to 50 owners."
+        "excluded": "The program has no paged read. The client reads the directory and activity accounts directly, so no instruction takes a limit."
       },
       "C06": ["registration_does_not_move_existing_directory_entries"],
       "C07": [

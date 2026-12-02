@@ -46,7 +46,9 @@
         "excessive_request_rejected",
         "amount_bounds_are_inclusive"
       ],
-      "C10": ["send_without_enough_credits_aborts"],
+      "C10": {
+        "excluded": "A send needs a coin of the amount, and a transaction without enough credits cannot build that coin, so send never runs."
+      },
       "C11": {
         "excluded": "send and approve take a Coin that the signer already owns. The contract cannot take coins from an account, so no call can name another account's credits."
       },
@@ -58,7 +60,11 @@
       ],
       "C14": ["operation_cannot_be_reused"],
       "C15": ["distinct_operations_with_the_same_values_both_succeed"],
-      "C16": ["zero_operation_rejected", "short_operation_rejected"],
+      "C16": [
+        "zero_operation_rejected",
+        "short_operation_rejected",
+        "long_operation_rejected"
+      ],
       "C17": ["request_reserves_no_funds_and_decline_needs_no_coins"],
       "C18": [
         "stranger_cannot_approve",
@@ -68,7 +74,9 @@
       ],
       "C19": ["canonical_scenario_and_external_transfer"],
       "C20": ["request_reserves_no_funds_and_decline_needs_no_coins"],
-      "C21": ["approval_without_enough_credits_aborts"],
+      "C21": {
+        "excluded": "An approval needs a coin of the request amount, and a transaction without enough credits cannot build that coin, so approve never runs and the request stays Pending."
+      },
       "C22": [
         "paid_request_cannot_be_approved",
         "paid_request_cannot_be_declined",

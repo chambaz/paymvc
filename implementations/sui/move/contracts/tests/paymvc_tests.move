@@ -254,6 +254,17 @@ fun short_operation_rejected() {
     s.end();
 }
 
+#[test, expected_failure(abort_code = paymvc::E_INVALID_OPERATION)]
+fun long_operation_rejected() {
+    let mut s = setup();
+    let mut id = op(1);
+    id.push_back(1);
+    let mut app = s.take_shared<App<CREDITS>>();
+    app.request(B, 5, id, s.ctx());
+    scenario::return_shared(app);
+    s.end();
+}
+
 #[test, expected_failure(abort_code = paymvc::E_OPERATION_USED)]
 fun operation_cannot_be_reused() {
     let mut s = setup();
@@ -392,17 +403,6 @@ fun approval_rejects_a_smaller_coin() {
     s.end();
 }
 
-/// An approval without enough credits cannot build its coin. On chain, the
-/// withdrawal from the address balance fails, so `approve` never runs and the
-/// request stays Pending. The test scenario reports that withdrawal as an abort.
-#[test, expected_failure(abort_code = 8, location = sui::test_scenario)]
-fun approval_without_enough_credits_aborts() {
-    let mut s = setup();
-    request(&mut s, A, B, 1, 101);
-    approve(&mut s, B, A, 1, 101);
-    s.end();
-}
-
 #[test, expected_failure(abort_code = paymvc::E_UNAUTHORIZED)]
 fun requester_cannot_decline() {
     let mut s = setup();
@@ -463,15 +463,6 @@ fun amount_bounds_are_inclusive() {
     assert!(app.entry(A, op(4)) == option::some(new_entry(A, B, op(4), 1_000_000, false, PAID)));
     assert!(app.activity_count(A) == 4);
     scenario::return_shared(app);
-    s.end();
-}
-
-/// A send without enough credits cannot build its coin, so `send` never runs and
-/// no entry is created. The test scenario reports the failed withdrawal as an abort.
-#[test, expected_failure(abort_code = 8, location = sui::test_scenario)]
-fun send_without_enough_credits_aborts() {
-    let mut s = setup();
-    send(&mut s, A, B, 1, 101);
     s.end();
 }
 

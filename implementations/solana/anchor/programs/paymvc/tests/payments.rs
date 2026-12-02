@@ -467,7 +467,10 @@ fn registration_requires_the_owners_signature() {
     let mut d = Demo::new();
     let mut instruction = d.register_ix(6);
     instruction.accounts[0].is_signer = false;
-    assert!(d.run(7, instruction).is_err());
+    assert_eq!(
+        code(d.run(7, instruction)),
+        anchor(ErrorCode::AccountNotSigner)
+    );
     assert_eq!(d.directory(), 6);
     assert!(d.svm.get_account(&profile(d.key(6))).is_none());
 }
@@ -586,7 +589,10 @@ fn another_signer_cannot_create_entries_for_the_owner() {
     for mut instruction in [d.send_ix(0, 1, 1, 10), d.request_ix(0, 1, 1, 10)] {
         // An attacker cannot remove the required owner's signature from the account metas.
         instruction.accounts[0].is_signer = false;
-        assert!(d.run(2, instruction).is_err());
+        assert_eq!(
+            code(d.run(2, instruction)),
+            anchor(ErrorCode::AccountNotSigner)
+        );
     }
     assert_eq!(d.balance(0), 100);
     assert_eq!(d.count(0), 0);
@@ -599,7 +605,12 @@ fn only_the_intended_payer_can_approve_or_decline() {
     d.request(1, 0, 1, 20).unwrap();
     assert_eq!(code(d.approve(2, 1, 1)), pay(PayError::Unauthorized));
     assert_eq!(code(d.decline(2, 1, 1)), pay(PayError::Unauthorized));
-    // The requester cannot resolve its own request either.
+    // The requester cannot resolve its own request either. Its approve passes the same token
+    // account as payer and requester, so Anchor rejects it before the program checks the payer.
+    assert_eq!(
+        code(d.approve(1, 1, 1)),
+        anchor(ErrorCode::ConstraintDuplicateMutableAccount)
+    );
     assert_eq!(code(d.decline(1, 1, 1)), pay(PayError::Unauthorized));
     assert!(d.state(1, 1) == State::Pending);
     assert_eq!(d.balance(2), 100);
@@ -617,6 +628,7 @@ fn paid_and_declined_are_final() {
     d.request(1, 0, 2, 30).unwrap();
     d.decline(0, 1, 2).unwrap();
     assert_eq!(code(d.approve(0, 1, 2)), pay(PayError::NotPending));
+    assert_eq!(code(d.decline(0, 1, 2)), pay(PayError::NotPending));
     assert!(d.state(1, 2) == State::Declined);
     assert_eq!((d.balance(0), d.balance(1)), (80, 120));
     // A transfer is created Paid, so it cannot be approved again.

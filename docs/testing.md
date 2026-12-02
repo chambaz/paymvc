@@ -40,7 +40,7 @@ Fund wallets the way the network allows: a local faucet or a funded local accoun
 
 ## Contract tests
 
-Every implementation covers each case below with a contract test. One test can cover several cases. A case can be excluded only when the platform makes it impossible to test, for example when the caller cannot be forged.
+Every implementation covers each case below with a contract test. One test can cover several cases. A case can be excluded only when the platform makes it impossible to test, for example when the caller cannot be forged, or when the contract has no such operation, for example no paged read.
 
 Each `implementation.json` maps every case to the tests that cover it, or excludes it with a reason, in `contractTests`. It also lists native tests: tests of a platform difference that the README explains, each with a reason. `conformance/verify.mjs` checks the mapping against the test files, so a missing case, an unknown test name, or a test that is neither mapped nor native fails CI.
 

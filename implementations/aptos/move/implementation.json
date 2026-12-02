@@ -74,7 +74,12 @@
         "request_reserves_no_funds_and_external_transfers_work"
       ],
       "C21": ["insufficient_approval"],
-      "C22": ["paid_is_terminal", "declined_is_terminal"],
+      "C22": [
+        "paid_is_terminal",
+        "paid_request_cannot_be_approved",
+        "declined_is_terminal",
+        "declined_request_cannot_be_declined"
+      ],
       "C23": ["paid_is_terminal", "declined_is_terminal"],
       "C24": ["transfer_cannot_be_approved", "transfer_cannot_be_declined"],
       "C25": [
