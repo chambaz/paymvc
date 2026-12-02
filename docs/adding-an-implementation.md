@@ -33,9 +33,9 @@ A network can have implementations in several frameworks, for example Solana wit
 | Subdomain          | `<network>.paymvc.com` | `<network>-<framework>.paymvc.com` |
 | CI workflow        | `<network>.yml`        | `<network>-<framework>.yml`        |
 | Landing page link  | The implementation     | The newest implementation          |
-| `<network>` domain | The implementation     | Redirects to the newest one        |
+| `<network>` domain | The implementation     | Serves the newest one              |
 
-When you add a second framework to a network, rename the first implementation to the longer form in the same pull request. The landing page keeps one link per network, with the variable `VITE_<NETWORK>_URL`.
+When a network gets a second framework, rename its first implementation to the longer form in the same pull request, or in a pull request just before it. The landing page keeps one link per network, with the variable `VITE_<NETWORK>_URL`.
 
 ## Two rules
 
@@ -136,12 +136,14 @@ Run the live tests on the public testnet and commit the evidence file. See [test
 Add the implementation to each place that lists the implementations:
 
 - the tables in `README.md` and `docs/README.md`
-- the three tables in `docs/comparison.md` and its native differences
+- every table in `docs/comparison.md` and its native differences
 - the per-chain table in `docs/recovery.md`
 - the native differences table in `docs/contract-interface.md`
 - the selector order in `docs/ui.md`
-- the network list in `web/src/main.tsx`, with its `VITE_<NETWORK>_URL` and local port (a new framework on a listed network updates that network's default port instead), a monochrome icon in `web/src/assets/networks/`, and the icon's source in `web/src/assets/README.md`
+- the network list in `web/src/main.tsx`, with its `VITE_<NETWORK>_URL` and local port, a monochrome icon in `web/src/assets/networks/`, and the icon's source in `web/src/assets/README.md`
 - the `networks` list in `web/scripts/assets.mjs`, which draws the link preview image. Run `npm run assets` in `web/` and commit the new `web/public/og.png`.
+
+A new framework on a network that is already listed adds no row to `docs/recovery.md`, no icon, and no link preview change. In `web/src/main.tsx`, it changes only the network's default port.
 
 Write a README with these sections:
 
