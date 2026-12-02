@@ -2,12 +2,12 @@
   "network": "testnet",
   "rpcUrl": "https://api.testnet.aptoslabs.com/v1",
   "chainId": 2,
-  "package": "0xdb7d6a58860f7949d1ecfa31384cd848deb32aef6c037936c327beb5df8cd37b",
-  "metadata": "0x912897fc60731399c889bb7f0769743ddd59d99bccc439161d0cd83dcdb271b5",
+  "package": "0x29c412aeea968485830c8cc3bcdb771f8be7e03916039a17e7e980670c025368",
+  "metadata": "0x6abde283d61a142acbccc737cade66a880c8e2a4d4f17aec3a93add204778234",
   "modules": {
-    "credits": "afef46a338a36bcad3f91cfd078e0a67285a9e4e522882358f5f245e45379351",
-    "paymvc": "5023428cb9d47baba1a40ab381a713ee7d991eeb9a394e4b9db00e73b9b360ee"
+    "credits": "4c98b8746693446766f97a9903ea3b7356d0a605dcfa29687bbd6ae31cb68d6f",
+    "paymvc": "c58476bc521881079ce77c97bc5422c412aeb294ff477e3beb334efab92a64b6"
   },
-  "publishHash": "0x2f419ebe49c15747f758510a7de672f3cc84b7bab31e8d3740c3f4d6594b3e70",
+  "publishHash": "0xf8ede886882d647723f010e10f1f7d669478c3d0ce0e71c4eed408185d70eb8f",
   "faucetUrl": "https://aptos.dev/network/faucet"
 }

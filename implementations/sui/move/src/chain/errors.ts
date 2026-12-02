@@ -9,6 +9,7 @@ const abortCodes: Record<number, string> = {
   7: "This request was not found. Refresh and try again.",
   8: "Only the requested payer can respond to this request.",
   9: "This request has already been resolved. Refresh its status.",
+  10: "That page size is not valid. Refresh and try again.",
 };
 
 /**

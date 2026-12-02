@@ -98,6 +98,8 @@ export async function fundingBudget(c: Deployment, owner: string) {
   const { balance } = await server(c).getBalance({ owner });
   return { balance: BigInt(balance.balance), required: 100_000_000n };
 }
+/** `sui.rpc.v2.CoinMetadata.MetadataCapState.DELETED`: the coin's metadata can never change. */
+const METADATA_CAP_DELETED = 3;
 /** Deployments that passed verification in this page. The package cannot change. */
 const verified = new Set<string>();
 
@@ -107,17 +109,27 @@ const verified = new Set<string>();
  * `UpgradeCap`. The deploy script destroys the cap in the publish transaction
  * (`immutableDigest`). Public nodes keep about two weeks of history, so the browser cannot
  * re-check that transaction later; anyone can audit it on an explorer.
+ *
+ * The credits token is checked in the coin registry: zero decimals, and metadata that
+ * the publish deleted the cap for. A coin whose registration was never finalized has no
+ * registry metadata, and the node reports it as not found.
  */
 export async function verifyDeployment(c: Deployment) {
   if (verified.has(c.app)) return;
   const client = server(c);
-  const [chain, pkg, app] = await Promise.all([
+  const [chain, pkg, app, coin] = await Promise.all([
     client.getChainIdentifier(),
     client.getObject({ objectId: c.package }),
     client.getObject({ objectId: c.app }),
+    Promise.resolve(
+      client.stateService.getCoinInfo({ coinType: coinType(c) }),
+    ).catch(() => ({ response: { metadata: undefined } })),
   ]);
+  const metadata = coin.response.metadata;
   if (
     chain.chainIdentifier !== c.chainIdentifier ||
+    metadata?.decimals !== 0 ||
+    metadata.metadataCapState !== METADATA_CAP_DELETED ||
     pkg.object.digest !== c.packageDigest ||
     app.object.type !== `${c.package}::paymvc::App<${coinType(c)}>` ||
     app.object.owner.$kind !== "Shared"
@@ -185,6 +197,13 @@ export async function readDashboard(c: Deployment, s: Session, limit = 50) {
       .map(toEntry),
   };
 }
+/**
+ * A coin of exactly `amount` credits for a payment. The SDK's `tx.coin` intent uses
+ * the address balance alone when it covers the amount. Otherwise it merges the
+ * owner's coin objects, which outside transfers deliver, and tops up from the address
+ * balance. It resolves when the transaction is built, before it is signed and saved.
+ * The balance check gives a clear message before anything is signed.
+ */
 export async function paymentCoin(
   c: Deployment,
   tx: Transaction,
@@ -197,50 +216,7 @@ export async function paymentCoin(
   });
   if (BigInt(balance.balance) < amount)
     throw new Error("Not enough demo credits.");
-  const available = BigInt(balance.addressBalance);
-  const withdrawalAmount = available < amount ? available : amount;
-  const withdrawal =
-    withdrawalAmount > 0n
-      ? tx.moveCall({
-          target: "0x2::coin::redeem_funds",
-          typeArguments: [coinType(c)],
-          arguments: [
-            tx.withdrawal({ type: coinType(c), amount: withdrawalAmount }),
-          ],
-        })
-      : undefined;
-  if (withdrawalAmount === amount) return withdrawal!;
-  let cursor: string | null | undefined;
-  let total = withdrawalAmount;
-  const ids: string[] = [];
-  do {
-    const page = await server(c).listCoins({
-      owner,
-      coinType: coinType(c),
-      limit: 50,
-      cursor,
-    });
-    for (const coin of page.objects) {
-      ids.push(coin.objectId);
-      total += BigInt(coin.balance);
-      if (total >= amount) break;
-    }
-    cursor = page.hasNextPage ? page.cursor : null;
-  } while (total < amount && cursor && ids.length < 200);
-  if (total < amount)
-    throw new Error(
-      cursor
-        ? "Too many small credit coins. Consolidate them before retrying."
-        : "Not enough demo credits.",
-    );
-  const first = tx.object(ids[0]!);
-  if (withdrawal) tx.mergeCoins(first, [withdrawal]);
-  if (ids.length > 1)
-    tx.mergeCoins(
-      first,
-      ids.slice(1).map((id) => tx.object(id)),
-    );
-  return tx.splitCoins(first, [tx.pure.u64(amount)])[0];
+  return tx.coin({ type: coinType(c), balance: amount });
 }
 export function payments(
   c: Deployment,
@@ -318,13 +294,15 @@ export function payments(
             );
           return true;
         }
-        if (
-          !found ||
-          found.kind !== "Request" ||
-          found.to !== owner ||
-          found.amount !== amount
-        )
+        if (!found)
+          throw new Error("This request was not found. Refresh and try again.");
+        if (found.kind !== "Request" || found.to !== owner)
           throw new Error("Only the intended payer can resolve this request.");
+        // An approval pays exactly the amount that the request holds on chain.
+        if (found.amount !== amount)
+          throw new Error(
+            "This request does not match the chain. Refresh and try again.",
+          );
         const expected = intent.action === "approve" ? "Paid" : "Declined";
         if (found.state !== "Pending" && found.state !== expected)
           throw new Error("This request was already resolved differently.");

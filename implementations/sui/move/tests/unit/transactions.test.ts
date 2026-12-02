@@ -14,7 +14,6 @@ import {
 
 const client = vi.hoisted(() => ({
   getTransaction: vi.fn(),
-  getCurrentSystemState: vi.fn(),
   executeTransaction: vi.fn(),
   waitForTransaction: vi.fn(),
   ledgerService: { getServiceInfo: vi.fn() },
@@ -67,15 +66,15 @@ beforeEach(() => {
   client.getTransaction.mockRejectedValue(
     new TransactionError("notFound", "test"),
   );
-  client.getCurrentSystemState.mockResolvedValue({
-    systemState: { epoch: "2" },
-  });
-  client.ledgerService.getServiceInfo.mockResolvedValue({
-    response: { lowestAvailableCheckpoint: 0n },
-  });
+  at(2n, 0n);
   client.executeTransaction.mockResolvedValue({ $kind: "Transaction" });
   client.waitForTransaction.mockResolvedValue({ $kind: "Transaction" });
 });
+/** The node's epoch and its oldest retained checkpoint, from one service read. */
+const at = (epoch: bigint, lowestAvailableCheckpoint = 0n) =>
+  client.ledgerService.getServiceInfo.mockResolvedValue({
+    response: { epoch, lowestAvailableCheckpoint },
+  });
 it("rebroadcasts the saved bytes without rebuilding, after persistence", async () => {
   const s = await saved();
   const build = vi.fn();
@@ -124,12 +123,7 @@ it("does not rebroadcast after a failed lookup", async () => {
 });
 it("without a state check, requires retained history before declaring expiry", async () => {
   const s = await saved();
-  client.getCurrentSystemState.mockResolvedValue({
-    systemState: { epoch: "3" },
-  });
-  client.ledgerService.getServiceInfo.mockResolvedValue({
-    response: { lowestAvailableCheckpoint: 11n },
-  });
+  at(3n, 11n);
   await expect(
     transact(config, s, vi.fn(), () => {}, "payment", vi.fn()),
   ).rejects.toBeInstanceOf(UnknownOutcome);
@@ -138,9 +132,7 @@ it("without a state check, requires retained history before declaring expiry", a
 });
 it("checks absence again after expiry before releasing evidence", async () => {
   const s = await saved();
-  client.getCurrentSystemState.mockResolvedValue({
-    systemState: { epoch: "3" },
-  });
+  at(3n);
   await expect(
     transact(config, s, vi.fn(), () => {}, "payment", vi.fn()),
   ).rejects.toBeInstanceOf(ExpiredTransaction);
@@ -149,12 +141,7 @@ it("checks absence again after expiry before releasing evidence", async () => {
 });
 it("keeps a transaction whose effect is on chain when history no longer has it", async () => {
   const s = await saved();
-  client.getCurrentSystemState.mockResolvedValue({
-    systemState: { epoch: "3" },
-  });
-  client.ledgerService.getServiceInfo.mockResolvedValue({
-    response: { lowestAvailableCheckpoint: 11n },
-  });
+  at(3n, 11n);
   const persist = vi.fn();
   // The node reports "not found", but the state shows the payment happened.
   const hash = await transact(
@@ -171,12 +158,7 @@ it("keeps a transaction whose effect is on chain when history no longer has it",
 });
 it("proves expiry from state when history no longer has the transaction", async () => {
   const s = await saved();
-  client.getCurrentSystemState.mockResolvedValue({
-    systemState: { epoch: "3" },
-  });
-  client.ledgerService.getServiceInfo.mockResolvedValue({
-    response: { lowestAvailableCheckpoint: 11n },
-  });
+  at(3n, 11n);
   await expect(
     transact(
       config,
@@ -192,9 +174,7 @@ it("proves expiry from state when history no longer has the transaction", async 
 });
 it("keeps the transaction unconfirmed when the state read fails", async () => {
   const s = await saved();
-  client.getCurrentSystemState.mockResolvedValue({
-    systemState: { epoch: "3" },
-  });
+  at(3n);
   const absent = async () => {
     throw new Error("429 Too Many Requests");
   };
@@ -205,9 +185,7 @@ it("keeps the transaction unconfirmed when the state read fails", async () => {
 });
 it("accepts a transaction found at the expiry boundary", async () => {
   const s = await saved();
-  client.getCurrentSystemState.mockResolvedValue({
-    systemState: { epoch: "3" },
-  });
+  at(3n);
   client.getTransaction
     .mockRejectedValueOnce(new TransactionError("notFound", "test"))
     .mockResolvedValueOnce({ $kind: "Transaction" });
@@ -255,23 +233,8 @@ it.each([
   expect(s.journal.payment).toEqual(evidence);
 });
 
-it("reports a failed epoch or history read as an unknown outcome", async () => {
+it("reports a failed epoch and history read as an unknown outcome", async () => {
   const s = await saved();
-  client.getCurrentSystemState.mockRejectedValue(new Error("503"));
-  await expect(
-    transact(
-      config,
-      s,
-      vi.fn(),
-      () => {},
-      "payment",
-      vi.fn(),
-      async () => true,
-    ),
-  ).rejects.toBeInstanceOf(UnknownOutcome);
-  client.getCurrentSystemState.mockResolvedValue({
-    systemState: { epoch: "3" },
-  });
   client.ledgerService.getServiceInfo.mockRejectedValue(new Error("503"));
   await expect(
     transact(

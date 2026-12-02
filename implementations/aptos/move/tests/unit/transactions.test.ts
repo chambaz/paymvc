@@ -26,19 +26,23 @@ import {
   ExpiredTransaction,
   RevertedTransaction,
   ReplacedTransaction,
+  UnappliedTransaction,
   GasFundsRequired,
+  BroadcastUnavailable,
 } from "../../src/chain/transactions";
 
 const client = vi.hoisted(() => ({
   getLedgerInfo: vi.fn(),
   getTransactionByHash: vi.fn(),
   getAccountTransactions: vi.fn(),
+  getAccountResource: vi.fn(),
   waitForTransaction: vi.fn(),
   transaction: { submit: { simple: vi.fn() } },
 }));
 vi.mock("../../src/chain/config", async (original) => ({
   ...(await original<typeof import("../../src/chain/config")>()),
   server: () => client,
+  latestLedger: () => client.getLedgerInfo(),
 }));
 const c: Deployment = {
   network: "testnet",
@@ -50,7 +54,10 @@ const c: Deployment = {
   modules: { credits: "2".repeat(64), paymvc: "3".repeat(64) },
   faucetUrl: "https://aptos.dev/network/faucet",
 };
-function missing() {
+function missing(
+  message = "Transaction not found",
+  error_code = "transaction_not_found",
+) {
   return new AptosApiError({
     apiType: AptosApiType.FULLNODE,
     aptosRequest: { url: c.rpcUrl, method: "GET" },
@@ -58,8 +65,8 @@ function missing() {
       status: 404,
       statusText: "Not Found",
       data: {
-        message: "Transaction not found",
-        error_code: "transaction_not_found",
+        message,
+        error_code,
       },
       url: c.rpcUrl,
       headers: {},
@@ -87,20 +94,33 @@ function saved() {
   s.journal.payment = {
     raw: Hex.fromHexInput(generateSignedTransaction(signed)).toString(),
     hash: generateUserTransactionHash(signed),
-    preparedVersion: "10",
     confirmed: false,
   };
   return s;
 }
-beforeEach(() => {
-  vi.resetAllMocks();
+/** The latest ledger: version 77 at `timestamp` microseconds. The saved transaction expires at 1000 s. */
+const ledger = (timestamp: string) =>
   client.getLedgerInfo.mockResolvedValue({
     chain_id: 2,
-    ledger_timestamp: "900000000",
-    oldest_ledger_version: "0",
+    ledger_version: "77",
+    ledger_timestamp: timestamp,
   });
+/** The sender's next sequence number at the ledger version. */
+const nextSequence = (value: bigint) =>
+  client.getAccountResource.mockResolvedValue({
+    sequence_number: value.toString(),
+  });
+/** Some transaction used the saved sequence number; the node has no history for it. */
+const usedWithoutHistory = () => {
+  nextSequence(1n);
+  client.getAccountTransactions.mockRejectedValue(new Error("pruned"));
+};
+beforeEach(() => {
+  vi.resetAllMocks();
+  ledger("900000000");
   client.getTransactionByHash.mockRejectedValue(missing());
-  // The saved sequence number is unused until a test says otherwise.
+  // The saved transaction uses sequence number 0. It is unused until a test says otherwise.
+  nextSequence(0n);
   client.getAccountTransactions.mockResolvedValue([]);
   client.transaction.submit.simple.mockResolvedValue({});
   client.waitForTransaction.mockResolvedValue({
@@ -179,31 +199,6 @@ it("keeps the outcome unknown when the ledger lookup fails", async () => {
   expect(s.journal.payment?.confirmed).toBe(false);
   expect(client.transaction.submit.simple).not.toHaveBeenCalled();
 });
-it("requires retained history to prove expiry", async () => {
-  const s = saved();
-  client.getLedgerInfo.mockResolvedValue({
-    chain_id: 2,
-    ledger_timestamp: "1001000000",
-    oldest_ledger_version: "11",
-  });
-  await expect(
-    transact(c, s, vi.fn(), () => {}, "payment", vi.fn()),
-  ).rejects.toBeInstanceOf(UnknownOutcome);
-  expect(s.journal.payment).toBeDefined();
-});
-it("checks absence again after observed ledger expiry", async () => {
-  const s = saved();
-  client.getLedgerInfo.mockResolvedValue({
-    chain_id: 2,
-    ledger_timestamp: "1001000000",
-    oldest_ledger_version: "0",
-  });
-  await expect(
-    transact(c, s, vi.fn(), () => {}, "payment", vi.fn()),
-  ).rejects.toBeInstanceOf(ExpiredTransaction);
-  expect(client.getTransactionByHash).toHaveBeenCalledTimes(2);
-  expect(s.journal.payment).toBeUndefined();
-});
 it("reconciles a committed failure without rebroadcast", async () => {
   const s = saved();
   client.getTransactionByHash.mockResolvedValue({
@@ -214,38 +209,6 @@ it("reconciles a committed failure without rebroadcast", async () => {
     transact(c, s, vi.fn(), () => {}, "payment", vi.fn()),
   ).rejects.toBeInstanceOf(RevertedTransaction);
   expect(s.journal.payment).toBeUndefined();
-  expect(client.transaction.submit.simple).not.toHaveBeenCalled();
-});
-
-it("accepts a transaction found at the expiry boundary", async () => {
-  const s = saved();
-  client.getLedgerInfo.mockResolvedValue({
-    chain_id: 2,
-    ledger_timestamp: "1001000000",
-    oldest_ledger_version: "0",
-  });
-  client.getTransactionByHash
-    .mockRejectedValueOnce(missing())
-    .mockResolvedValueOnce({ type: "user_transaction", success: true });
-  await transact(c, s, vi.fn(), () => {}, "payment", vi.fn());
-  expect(s.journal.payment?.confirmed).toBe(true);
-  expect(client.transaction.submit.simple).not.toHaveBeenCalled();
-});
-
-it("retains evidence when the final expiry lookup is unavailable", async () => {
-  const s = saved();
-  client.getLedgerInfo.mockResolvedValue({
-    chain_id: 2,
-    ledger_timestamp: "1001000000",
-    oldest_ledger_version: "0",
-  });
-  client.getTransactionByHash
-    .mockRejectedValueOnce(missing())
-    .mockRejectedValueOnce(new Error("offline"));
-  await expect(
-    transact(c, s, vi.fn(), () => {}, "payment", vi.fn()),
-  ).rejects.toBeInstanceOf(UnknownOutcome);
-  expect(s.journal.payment?.confirmed).toBe(false);
   expect(client.transaction.submit.simple).not.toHaveBeenCalled();
 });
 
@@ -262,7 +225,7 @@ it("waits for an already pending transaction without another submission", async 
   expect(client.transaction.submit.simple).not.toHaveBeenCalled();
 });
 
-it("builds new transactions from the same ledger read that records preparation", async () => {
+it("builds new transactions from the latest ledger", async () => {
   const s = newSession(c),
     build = vi.fn().mockRejectedValue(new Error("stop"));
   client.getLedgerInfo.mockResolvedValue({
@@ -314,6 +277,7 @@ it.each([
 
 it("fails early when another transaction used the saved sequence number", async () => {
   const s = saved();
+  nextSequence(1n);
   client.getAccountTransactions.mockResolvedValue([
     { type: "user_transaction", hash: `0x${"9".repeat(64)}`, version: "12" },
   ]);
@@ -334,6 +298,7 @@ it("fails early when another transaction used the saved sequence number", async 
 
 it("confirms the saved transaction found at its sequence number", async () => {
   const s = saved();
+  nextSequence(1n);
   client.getAccountTransactions.mockResolvedValue([
     {
       type: "user_transaction",
@@ -374,14 +339,113 @@ it("keeps the saved bytes and asks for APT when gas cannot be paid", async () =>
   expect(s.journal.payment).toBeDefined();
 });
 
-it("keeps an expired transaction whose effect is on chain", async () => {
+it("proves expiry from an unused sequence number, without history", async () => {
   const s = saved();
-  client.getLedgerInfo.mockResolvedValue({
-    chain_id: 2,
-    ledger_version: "77",
-    ledger_timestamp: "2000000000",
-    oldest_ledger_version: "0",
-  });
+  ledger("1001000000");
+  const absent = vi.fn();
+  await expect(
+    transact(c, s, vi.fn(), () => {}, "payment", vi.fn(), absent),
+  ).rejects.toBeInstanceOf(ExpiredTransaction);
+  expect(client.getAccountResource).toHaveBeenCalledWith(
+    expect.objectContaining({ options: { ledgerVersion: 77n } }),
+  );
+  expect(client.getAccountTransactions).not.toHaveBeenCalled();
+  expect(absent).not.toHaveBeenCalled();
+  expect(s.journal.payment).toBeUndefined();
+});
+it("treats an account with no resource as having used no sequence number", async () => {
+  const s = saved();
+  ledger("1001000000");
+  client.getAccountResource.mockRejectedValue(
+    missing("Resource not found", "resource_not_found"),
+  );
+  await expect(
+    transact(c, s, vi.fn(), () => {}, "payment", vi.fn()),
+  ).rejects.toBeInstanceOf(ExpiredTransaction);
+});
+it("keeps the outcome unknown when the node has not reached the ledger version", async () => {
+  const s = saved();
+  ledger("1001000000");
+  client.getAccountResource.mockRejectedValue(
+    missing("Ledger version not found", "version_not_found"),
+  );
+  await expect(
+    transact(c, s, vi.fn(), () => {}, "payment", vi.fn()),
+  ).rejects.toBeInstanceOf(UnknownOutcome);
+  expect(s.journal.payment?.confirmed).toBe(false);
+  expect(client.transaction.submit.simple).not.toHaveBeenCalled();
+});
+it("keeps the outcome unknown when the sequence number read fails", async () => {
+  const s = saved();
+  ledger("1001000000");
+  client.getAccountResource.mockRejectedValue(new Error("offline"));
+  await expect(
+    transact(c, s, vi.fn(), () => {}, "payment", vi.fn()),
+  ).rejects.toBeInstanceOf(UnknownOutcome);
+  expect(s.journal.payment?.confirmed).toBe(false);
+  expect(client.transaction.submit.simple).not.toHaveBeenCalled();
+});
+it("confirms from state at the same version when history no longer has the transaction", async () => {
+  const s = saved();
+  usedWithoutHistory();
+  const absent = vi.fn().mockResolvedValue(false);
+  await transact(c, s, vi.fn(), () => {}, "payment", vi.fn(), absent);
+  expect(absent).toHaveBeenCalledWith(77n);
+  expect(s.journal.payment!.confirmed).toBe(true);
+  expect(s.journal.payment!.committedVersion).toBe("77");
+});
+it("releases a used sequence number whose effect is absent, without history", async () => {
+  const s = saved();
+  usedWithoutHistory();
+  await expect(
+    transact(
+      c,
+      s,
+      vi.fn(),
+      () => {},
+      "payment",
+      vi.fn(),
+      async () => true,
+    ),
+  ).rejects.toBeInstanceOf(UnappliedTransaction);
+  expect(s.journal.payment).toBeUndefined();
+  expect(client.transaction.submit.simple).not.toHaveBeenCalled();
+});
+it("keeps a used sequence number unconfirmed when the state read fails", async () => {
+  const s = saved();
+  usedWithoutHistory();
+  const absent = async (): Promise<boolean> => {
+    throw new Error("429 Too Many Requests");
+  };
+  await expect(
+    transact(c, s, vi.fn(), () => {}, "payment", vi.fn(), absent),
+  ).rejects.toBeInstanceOf(UnknownOutcome);
+  expect(s.journal.payment!.confirmed).toBe(false);
+});
+it("keeps the saved bytes when a rebroadcast finds the sequence number used, then resolves", async () => {
+  const s = saved();
+  client.transaction.submit.simple.mockRejectedValue(
+    new AptosApiError({
+      apiType: AptosApiType.FULLNODE,
+      aptosRequest: { url: c.rpcUrl, method: "POST" },
+      aptosResponse: {
+        status: 400,
+        statusText: "Bad Request",
+        data: {
+          message: "Invalid transaction",
+          error_code: "vm_error",
+          vm_status: "SEQUENCE_NUMBER_TOO_OLD",
+        },
+        url: c.rpcUrl,
+        headers: {},
+      },
+    }),
+  );
+  await expect(
+    transact(c, s, vi.fn(), () => {}, "payment", vi.fn()),
+  ).rejects.toBeInstanceOf(BroadcastUnavailable);
+  expect(s.journal.payment).toBeDefined();
+  usedWithoutHistory();
   await transact(
     c,
     s,
@@ -394,25 +458,9 @@ it("keeps an expired transaction whose effect is on chain", async () => {
   expect(s.journal.payment!.confirmed).toBe(true);
 });
 
-it("keeps an expired transaction unconfirmed when the state read fails", async () => {
-  const s = saved();
-  client.getLedgerInfo.mockResolvedValue({
-    chain_id: 2,
-    ledger_version: "77",
-    ledger_timestamp: "2000000000",
-    oldest_ledger_version: "0",
-  });
-  const absent = async (): Promise<boolean> => {
-    throw new Error("429 Too Many Requests");
-  };
-  await expect(
-    transact(c, s, vi.fn(), () => {}, "payment", vi.fn(), absent),
-  ).rejects.toBeInstanceOf(UnknownOutcome);
-  expect(s.journal.payment!.confirmed).toBe(false);
-});
-
 it("keeps a replaced transaction unconfirmed when the state read fails", async () => {
   const s = saved();
+  nextSequence(1n);
   client.getAccountTransactions.mockResolvedValue([
     { type: "user_transaction", hash: `0x${"9".repeat(64)}`, version: "12" },
   ]);
