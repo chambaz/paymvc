@@ -36,7 +36,7 @@ The program is in `programs/paymvc/`:
 - `processor.rs`: the instruction handlers and every account check.
 - `error.rs`: the canonical errors.
 
-`npm run contracts:build` builds the program, writes `idl/paymvc.json` with `tools/idl`, and renders the Codama client in `src/chain/generated/`. The IDL comes from Codama attributes in the program source (`#[derive(CodamaAccount)]`, `#[codama(...)]`). The program depends only on `codama-macros`, so the attributes add nothing to the binary. Do not edit generated files.
+`npm run contracts:build` builds the program, writes `idl/paymvc.json` with `tools/idl`, and renders the Codama client in `src/chain/generated/`. The IDL comes from Codama attributes in the program source (`#[derive(CodamaAccount)]`, `#[codama(...)]`). For the IDL, the program depends only on `codama-macros`, so the attributes add nothing to the binary. Do not edit generated files.
 
 - `src/chain/config.ts`: deployment record, RPC client, program addresses, SOL formatting.
 - `src/chain/session.ts`: one Ed25519 seed, deployment-bound storage, intent validation, exact amounts.
@@ -72,7 +72,7 @@ Each account starts with a 1-byte discriminator, then fixed `#[repr(C)]` fields.
 | Entry     |          107 | discriminator, from, to, operation, amount, kind, state |
 | Activity  |        1,065 | discriminator, owner, page, 32 entry addresses          |
 
-Each account stores its own identity: the profile its owner, a page its owner and page number, and an entry its sender and operation ID.
+Each account stores its own identity: the profile its owner, an activity page its owner and page number, a directory page its page number, and an entry its sender and operation ID.
 
 ### Account checks
 
@@ -165,7 +165,7 @@ solana program deploy target/deploy/paymvc.so --program-id .local/paymvc-program
   --url https://api.devnet.solana.com --keypair .local/deployer.json
 ```
 
-`npm run deploy` runs that command, then `scripts/initialize.ts`. Run `npm run contracts:build` first.
+`npm run deploy` runs an equivalent command, which reads the endpoint and key from `.local/solana-cli.yml`, then `scripts/initialize.ts`. Run `npm run contracts:build` first.
 
 - Builds use the declared program ID without its private key. The deployment needs the matching key in `.local/paymvc-program.json`.
 - For a new program, generate a key with `solana-keygen new --outfile .local/paymvc-program.json`. Put its address in `declare_id!` in `programs/paymvc/src/lib.rs`, update the three bumps there until `fixed_addresses_use_their_canonical_bumps` passes, and rebuild. A new program ID gives every browser a new session.
