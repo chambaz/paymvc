@@ -1,0 +1,64 @@
+{
+  "specVersion": "1.0.0-draft.2",
+  "implementation": "solana-pinocchio",
+  "network": "devnet",
+  "deployment": {
+    "program": "7tpbJdRZCmVDRSYdTrtsJxSWWHZponxcKNb2RWokYPPw",
+    "mint": "GWAQnjLe7FLzqC3Vvh7wKMxS6JUUetbhuC9E1gcDmg3W"
+  },
+  "chain": {
+    "revision": "845601f28805676204acd8647eeb3a938025ba02",
+    "date": "2026-12-02T17:39:56.488Z",
+    "result": "passed",
+    "balances": {
+      "a": "85",
+      "b": "115"
+    },
+    "activity": {
+      "a": 4,
+      "b": 4
+    },
+    "transactions": [
+      {
+        "step": "a:register",
+        "hash": "ezsXXmA1BTC1McjNcyyfCcnmryg4VQQv5zUxnbM4zGtgqWZxocEFa6CcvA6ufeQwMgutMMSDW4p3FKn3UBsAZTc"
+      },
+      {
+        "step": "b:register",
+        "hash": "5orUFBVhe9Ja54mof8TvPLGaXdFFSt9pA7PjfiqbAYf8RTaCw1YMtLupiRH2LBccuZ3paQM7aXYDSBMvtem6vVw6"
+      },
+      {
+        "step": "a:send 7",
+        "hash": "2MCuHU3RtbQ4Z7XTway5VQ3Bx6muNb7hdrjsr9LyRNb5g7H6ZfrritmGfwCjsf42B6HaUhiUeDQUEYJ64zUEZwJh"
+      },
+      {
+        "step": "b:request 20",
+        "hash": "3h1sYnCnNBC7qtUAA93WZjVDGHP9ucWJTn9Wa9ZLoHS3vsdCdL92A3cZcPsQtUCyenFQ5SfTzTj4qt7yyUxp3pgo"
+      },
+      {
+        "step": "a:approve 20",
+        "hash": "3tBH1LxRc3S9QJoJ2knLmfseZoSamEZztdUDeB73pjEFx64NXHZ37YKDhXnM2u4vbeEbF9Zijm547r3EBAw3YzPH"
+      },
+      {
+        "step": "b:request 5",
+        "hash": "39B4iGwq9wZLZD2ey7fV9YDtQXZvLwBUALPxWCvui7gNNjjGCHvkAGWJoxjEFF7buEQpanDEfWwKSN71Jg7t6nWk"
+      },
+      {
+        "step": "a:decline 5",
+        "hash": "4tm282S3S9vgqmTe3ZPhmnd55PJdLhepgyHBRd2Fn59E8FYnRBoCq5KgQzewZ9ZfvGJ2NbKxYCHJRxQTqfemingJ"
+      },
+      {
+        "step": "a:request 9",
+        "hash": "wWsN5Qi58ng25SKpwx2ZptG4Bf9uFcVzdvrRqnJMbBfhb1tXm55JMXX1io8ZERcTPbr8yHa6jGhKoMsSeHNJE3C"
+      },
+      {
+        "step": "b:approve 9",
+        "hash": "346NMbQU3KzEFUBuXRwn7gkJ7Pj5qiGJZzQVtLL7CYyWZE9bCbdiBhA3ZKbpHCyHx3gDwGbnsRHGyxz3tVsXXxus"
+      },
+      {
+        "step": "b:external transfer 3",
+        "hash": "2kzbDvHQ62c9sDbHhfEbUVrHxGmaW6A8SWUot5vWvJC5LAdYH9oCt3xnxx7gW53qJQJnzMryeJLEJBjgzbnMM1jC"
+      }
+    ]
+  }
+}
