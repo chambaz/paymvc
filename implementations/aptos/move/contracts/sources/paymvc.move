@@ -238,23 +238,6 @@ module paymvc::paymvc {
     }
 
     #[test_only]
-    public fun registered_event(account: address): Registered { Registered { account } }
-
-    #[test_only]
-    public fun created_event(
-        from: address, to: address, operation: vector<u8>, amount: u64, request: bool
-    ): Created {
-        let kind = if (request) Kind::Request else Kind::Transfer;
-        Created { from, to, operation, amount, kind }
-    }
-
-    #[test_only]
-    public fun resolved_event(from: address, to: address, operation: vector<u8>, paid: bool): Resolved {
-        let state = if (paid) State::Paid else State::Declined;
-        Resolved { from, to, operation, state }
-    }
-
-    #[test_only]
     public fun is_paid(entry: &Entry): bool { entry.state is State::Paid }
 
     #[test_only]
