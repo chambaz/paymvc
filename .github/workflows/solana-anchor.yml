@@ -1,16 +1,16 @@
-name: Solana checks
+name: Solana / Anchor checks
 on:
   push:
     branches: [main]
     paths:
       - "implementations/solana/anchor/**"
       - "conformance/**"
-      - ".github/workflows/solana.yml"
+      - ".github/workflows/solana-anchor.yml"
   pull_request:
     paths:
       - "implementations/solana/anchor/**"
       - "conformance/**"
-      - ".github/workflows/solana.yml"
+      - ".github/workflows/solana-anchor.yml"
 permissions:
   contents: read
 concurrency:

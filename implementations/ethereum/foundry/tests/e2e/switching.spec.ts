@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 for (const [network, port] of [
-  ["solana", 5175],
+  ["solana-anchor", 5175],
   ["base", 5177],
   ["monad", 5179],
   ["stellar", 5181],

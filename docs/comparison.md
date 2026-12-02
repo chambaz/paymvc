@@ -6,7 +6,7 @@ To read one implementation, start with `src/app.tsx`, follow `src/hooks/use-demo
 
 ## Where to look
 
-|                   | Contract                                 | Token                                              | Chain client                            |
+| Implementation    | Contract                                 | Token                                              | Chain client                            |
 | ----------------- | ---------------------------------------- | -------------------------------------------------- | --------------------------------------- |
 | EVM / Foundry     | `contracts/PayMVC.sol`                   | `contracts/DemoCredits.sol` (ERC-20)               | Viem                                    |
 | Solana / Anchor   | `programs/paymvc/src/lib.rs`, `state.rs` | SPL Token mint                                     | Solana Kit, Codama client               |
@@ -17,15 +17,29 @@ To read one implementation, start with `src/app.tsx`, follow `src/hooks/use-demo
 
 ## Concepts
 
-| Concept               | EVM                                                   | Solana                                      | Stellar                                  | Sui                                             | Aptos                                              | Thruput                                                            |
-| --------------------- | ----------------------------------------------------- | ------------------------------------------- | ---------------------------------------- | ----------------------------------------------- | -------------------------------------------------- | ------------------------------------------------------------------ |
-| Who is the caller     | `msg.sender`                                          | Signer account                              | Explicit address with `require_auth`     | `ctx.sender()`                                  | `&signer`                                          | `get_caller()`                                                     |
-| Register and allocate | `register` mints through the token                    | `register` mints through an SPL CPI         | `register` calls the token's `mint`      | `register` mints with the private `TreasuryCap` | `register` mints with the private `MintRef`        | `register` mints through the credits contract                      |
-| Pay                   | EIP-2612 permit in the same call, then `transferFrom` | Signer-authorized SPL transfer              | Token `transfer` under the caller's auth | An exact-value coin from the address balance    | `primary_fungible_store::transfer` with the signer | One wallet transaction: allow the amount, then `send` or `approve` |
-| Deduplicate           | Mapping from sender and operation ID                  | Entry PDA from sender and operation ID      | Storage key from sender and operation ID | Table keyed by sender and operation ID          | Table keyed by sender and operation ID             | Map from sender and operation ID                                   |
-| Directory             | Append-only array                                     | Counter account and pages of 32 owners      | Counter and numbered persistent entries  | Table in the shared `App` object                | Table in the `Directory` resource                  | `Vector` in registration order                                     |
-| Activity              | Per-account index array                               | Activity accounts of 32 records per account | Numbered persistent entries per account  | Per-profile table                               | Per-profile table                                  | Per-account `Vector` of entry keys                                 |
-| Reads                 | `view` calls at one block                             | Account reads                               | Simulated calls                          | View functions in one simulated transaction     | `view` functions                                   | Batched read-only views at a minimum state height                  |
+Each table has one row per implementation. A chain with several frameworks has one row for each.
+
+### Accounts and payments
+
+| Implementation    | Who is the caller                    | Register and allocate                           | Pay                                                                | Deduplicate                              |
+| ----------------- | ------------------------------------ | ----------------------------------------------- | ------------------------------------------------------------------ | ---------------------------------------- |
+| EVM / Foundry     | `msg.sender`                         | `register` mints through the token              | EIP-2612 permit in the same call, then `transferFrom`              | Mapping from sender and operation ID     |
+| Solana / Anchor   | Signer account                       | `register` mints through an SPL CPI             | Signer-authorized SPL transfer                                     | Entry PDA from sender and operation ID   |
+| Stellar / Soroban | Explicit address with `require_auth` | `register` calls the token's `mint`             | Token `transfer` under the caller's auth                           | Storage key from sender and operation ID |
+| Sui / Move        | `ctx.sender()`                       | `register` mints with the private `TreasuryCap` | An exact-value coin from the address balance                       | Table keyed by sender and operation ID   |
+| Aptos / Move      | `&signer`                            | `register` mints with the private `MintRef`     | `primary_fungible_store::transfer` with the signer                 | Table keyed by sender and operation ID   |
+| Thruput / Rust    | `get_caller()`                       | `register` mints through the credits contract   | One wallet transaction: allow the amount, then `send` or `approve` | Map from sender and operation ID         |
+
+### Data and reads
+
+| Implementation    | Directory                               | Activity                                    | Reads                                             |
+| ----------------- | --------------------------------------- | ------------------------------------------- | ------------------------------------------------- |
+| EVM / Foundry     | Append-only array                       | Per-account index array                     | `view` calls at one block                         |
+| Solana / Anchor   | Counter account and pages of 32 owners  | Activity accounts of 32 records per account | Account reads                                     |
+| Stellar / Soroban | Counter and numbered persistent entries | Numbered persistent entries per account     | Simulated calls                                   |
+| Sui / Move        | Table in the shared `App` object        | Per-profile table                           | View functions in one simulated transaction       |
+| Aptos / Move      | Table in the `Directory` resource       | Per-profile table                           | `view` functions                                  |
+| Thruput / Rust    | `Vector` in registration order          | Per-account `Vector` of entry keys          | Batched read-only views at a minimum state height |
 
 ## Native differences
 
@@ -41,13 +55,13 @@ To read one implementation, start with `src/app.tsx`, follow `src/hooks/use-demo
 
 Each implementation verifies its network and deployment before its first write. Most cache the result for the page load, because the deployed contracts cannot change.
 
-| Chain   | Checks                                                                                                                                                    | Upgradeable |
-| ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
-| EVM     | Chain ID, contract code hash, token address                                                                                                               | No          |
-| Solana  | Genesis hash, program with no upgrade authority, mint authority, decimals, token program. The deploy script checks the program hash                       | No          |
-| Stellar | Network passphrase, both WASM hashes, token address, decimals                                                                                             | No          |
-| Sui     | Chain identifier, package digest, shared `App` object type, coin registry decimals and deleted metadata cap (the deploy script destroys the `UpgradeCap`) | No          |
-| Aptos   | Chain ID, both module hashes, asset metadata address, immutable `paymvc` package in a code object                                                         | No          |
-| Thruput | Network hash, both contract code hashes, the app's credits address, decimals                                                                              | No          |
+| Implementation    | Checks                                                                                                                                                    | Upgradeable |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
+| EVM / Foundry     | Chain ID, contract code hash, token address                                                                                                               | No          |
+| Solana / Anchor   | Genesis hash, program with no upgrade authority, mint authority, decimals, token program. The deploy script checks the program hash                       | No          |
+| Stellar / Soroban | Network passphrase, both WASM hashes, token address, decimals                                                                                             | No          |
+| Sui / Move        | Chain identifier, package digest, shared `App` object type, coin registry decimals and deleted metadata cap (the deploy script destroys the `UpgradeCap`) | No          |
+| Aptos / Move      | Chain ID, both module hashes, asset metadata address, immutable `paymvc` package in a code object                                                         | No          |
+| Thruput / Rust    | Network hash, both contract code hashes, the app's credits address, decimals                                                                              | No          |
 
 The session storage key includes the deployment identity. A new deployment therefore gets new sessions. An RPC-only change keeps them. Solana programs can be upgradeable, so the Solana deployment is deployed with `--final`, and the browser refuses a program that still has an upgrade authority. A new program version gets a new program address.

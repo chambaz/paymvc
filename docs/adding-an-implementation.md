@@ -22,6 +22,21 @@ A developer must be able to copy the folder out of the repository, then install,
 
 If a new network uses the same execution model as an existing implementation, add a network configuration instead of a new folder. For example, Base, Monad, and Robinhood Chain are network configurations in `implementations/ethereum/foundry/src/networks/`.
 
+### Names
+
+A network can have implementations in several frameworks, for example Solana with Anchor. The names depend on how many frameworks the network has:
+
+| Item               | One framework          | Two or more frameworks             |
+| ------------------ | ---------------------- | ---------------------------------- |
+| Selector ID        | `<network>`            | `<network>-<framework>`            |
+| Selector variable  | `VITE_<NETWORK>_URL`   | `VITE_<NETWORK>_<FRAMEWORK>_URL`   |
+| Subdomain          | `<network>.paymvc.com` | `<network>-<framework>.paymvc.com` |
+| CI workflow        | `<network>.yml`        | `<network>-<framework>.yml`        |
+| Landing page link  | The implementation     | The newest implementation          |
+| `<network>` domain | The implementation     | Redirects to the newest one        |
+
+When you add a second framework to a network, rename the first implementation to the longer form in the same pull request. The landing page keeps one link per network, with the variable `VITE_<NETWORK>_URL`.
+
 ## Two rules
 
 **Same app.** All implementations share the same screens, behavior, names, and data shapes. A reader compares two folders and sees only what the platforms do differently.
@@ -81,10 +96,10 @@ Follow [transaction recovery](recovery.md). Save each signed transaction before 
 
 ### 5. Add the chain to the selector
 
-Every implementation's selector lists all implementations. Add yours to the `implementations` list in `src/components/payments-view.tsx`, with a `VITE_<CHAIN>_URL` variable and a local port, and copy the changed file to every implementation. Then:
+Every implementation's selector lists all implementations. Add yours to the `implementations` list in `src/components/payments-view.tsx`, with its selector variable (see [names](#names)) and a local port, and copy the changed file to every implementation. Put implementations on one network next to each other, in alphabetical order of framework. Then:
 
 - Add your destination to the `switching.spec.ts` browser test in each implementation, and to the destination list in Thruput's selector test (`tests/e2e/payments.spec.ts`).
-- Set `VITE_<CHAIN>_URL` to your hosted address in the hosting settings of every implementation's site and of the landing page. On Railway, these are service variables. The landing page links each network to its demo; add your chain to it as described in step 8.
+- Set the selector variable to your hosted address in the hosting settings of every implementation's site. On Railway, these are service variables. The landing page links each network to its newest implementation with `VITE_<NETWORK>_URL`; add or update it as described in step 8.
 
 Use the next free ports from this table: one for `npm run dev`, and the next one for the browser tests. Some implementations also serve `npm run local` on their browser test port.
 
@@ -92,7 +107,7 @@ Use the next free ports from this table: one for `npm run dev`, and the next one
 | --------------------- | ------------- | ------------- |
 | Landing page (`web/`) | 5170          |               |
 | Ethereum              | 5173          | 5174          |
-| Solana                | 5175          | 5176          |
+| Solana / Anchor       | 5175          | 5176          |
 | Base                  | 5177          |               |
 | Monad                 | 5179          |               |
 | Stellar               | 5181          | 5182          |
@@ -125,7 +140,7 @@ Add the implementation to each place that lists the implementations:
 - the per-chain table in `docs/recovery.md`
 - the native differences table in `docs/contract-interface.md`
 - the selector order in `docs/ui.md`
-- the network list in `web/src/main.tsx`, with its `VITE_<CHAIN>_URL` and local port, a monochrome icon in `web/src/assets/networks/`, and the icon's source in `web/src/assets/README.md`
+- the network list in `web/src/main.tsx`, with its `VITE_<NETWORK>_URL` and local port (a new framework on a listed network updates that network's default port instead), a monochrome icon in `web/src/assets/networks/`, and the icon's source in `web/src/assets/README.md`
 - the `networks` list in `web/scripts/assets.mjs`, which draws the link preview image. Run `npm run assets` in `web/` and commit the new `web/public/og.png`.
 
 Write a README with these sections:

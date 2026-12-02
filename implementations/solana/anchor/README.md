@@ -22,7 +22,7 @@ Click **Start demo** to register and receive 100 credits. Use a separate browser
 
 `npm run dev` serves the Devnet frontend at port 5175. Public demos never fall back to a local validator.
 
-The selector links every implementation. Override each link with its `VITE_<NETWORK>_URL` variable, for example `VITE_ETHEREUM_URL`. Each origin keeps its own wallet and theme preference.
+The selector links every implementation. Override each link with its variable, for example `VITE_ETHEREUM_URL` or `VITE_SOLANA_ANCHOR_URL`. See [names](../../../docs/adding-an-implementation.md#names). Each origin keeps its own wallet and theme preference.
 
 ## 2. Architecture
 

@@ -5,7 +5,7 @@ for (const [network, port] of [
   ["base", 5177],
   ["monad", 5179],
   ["robinhood", 5187],
-  ["solana", 5175],
+  ["solana-anchor", 5175],
   ["stellar", 5181],
 ] as const) {
   test(`switching to ${network} preserves the saved wallet`, async ({

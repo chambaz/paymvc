@@ -16,8 +16,9 @@ import "./styles.css";
 const repository = "https://github.com/chambaz/paymvc";
 
 /**
- * Every network's demo, in the implementations' selector order. Hosted builds set
- * the VITE_*_URL variables; the defaults are the local development ports.
+ * Every network's demo, in the implementations' selector order. A network with several
+ * frameworks links to its newest implementation. Hosted builds set the VITE_*_URL
+ * variables; the defaults are the local development ports.
  */
 const networks = [
   {

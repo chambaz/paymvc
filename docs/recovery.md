@@ -33,7 +33,7 @@ A timeout is never a failure. Never label a speculative state as confirmed.
 
 ## Per chain
 
-Confirmation is the threshold at which the app reports success. It is not a claim of irreversible finality.
+Confirmation is the threshold at which the app reports success. It is not a claim of irreversible finality. Confirmation and expiry are chain behavior, so this table has one row per chain. Every implementation on a chain follows its row.
 
 | Chain   | Confirmation                                                                                                          | Expiry and proof of absence                                                                                                                                                                                                                                                                |
 | ------- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
