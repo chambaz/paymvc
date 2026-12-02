@@ -26,5 +26,62 @@
     "node": "24.21.0",
     "@thruputchain/client": "0.30.0",
     "@thruputchain/protocol": "0.21.0"
+  },
+  "contractTests": {
+    "files": [
+      "contracts/paymvc/tests/test.rs",
+      "contracts/paymvc/tests/test_rv32.rs"
+    ],
+    "cases": {
+      "C01": ["registration_is_atomic_and_once"],
+      "C02": {
+        "excluded": "register() takes no account argument and registers the caller from get_caller(), which no caller can forge."
+      },
+      "C03": ["registration_is_atomic_and_once"],
+      "C04": [
+        "registration_is_atomic_and_once",
+        "invalid_inputs_and_bounded_pages"
+      ],
+      "C05": ["invalid_inputs_and_bounded_pages"],
+      "C06": ["registrations_keep_directory_pages"],
+      "C07": ["payments_and_request_lifecycle"],
+      "C08": ["invalid_inputs_and_bounded_pages"],
+      "C09": ["invalid_inputs_and_bounded_pages"],
+      "C10": ["insufficient_balance_keeps_request_pending"],
+      "C11": [
+        "payments_need_the_payers_allowance",
+        "external_transfers_reach_unregistered_accounts"
+      ],
+      "C12": ["invalid_inputs_and_bounded_pages"],
+      "C13": ["invalid_inputs_and_bounded_pages"],
+      "C14": ["operation_ids_are_unique_per_sender"],
+      "C15": [
+        "operation_ids_are_unique_per_sender",
+        "activity_cursor_is_stable"
+      ],
+      "C16": ["operation_ids_are_unique_per_sender"],
+      "C17": ["insufficient_balance_keeps_request_pending"],
+      "C18": ["only_payer_can_resolve"],
+      "C19": ["payments_and_request_lifecycle"],
+      "C20": ["only_payer_can_resolve"],
+      "C21": ["insufficient_balance_keeps_request_pending"],
+      "C22": ["payments_and_request_lifecycle", "only_payer_can_resolve"],
+      "C23": ["same_block_resolutions_have_one_winner"],
+      "C24": ["only_payer_can_resolve"],
+      "C25": ["external_transfers_reach_unregistered_accounts"],
+      "C26": ["payments_and_request_lifecycle"],
+      "C27": ["payments_and_request_lifecycle", "activity_cursor_is_stable"],
+      "C28": ["activity_cursor_is_stable"],
+      "C29": ["payments_and_request_lifecycle"]
+    },
+    "native": {
+      "same_block_registrations_serialize": "A directory push locks the vector's length, so one registration lands per block and the excluded one lands when sent again.",
+      "same_block_payments_conflict_only_per_account": "History pushes lock each account's length, so payments to one account conflict in a block while other accounts and token balances do not.",
+      "payment_batches_keep_an_existing_allowance": "Thruput sees only the immediate caller, so a payment is an allowance plus a call, and the batch must leave other allowances as they were.",
+      "full_pages_fit_the_return_buffer": "The runtime return buffer limits pages to 25 profiles and 5 activity entries, so full pages must fit it.",
+      "deployment_fails_when_the_token_is_taken": "The token deploys uninitialized in its own transaction, so PayMVC's deployment must fail if someone initializes the token first.",
+      "credits_follow_the_token_rules": "No ERC-20 implementation is published for Thruput, so the implementation ships its own token and tests its rules, including allowance expiry.",
+      "credits_pass_the_erc20_conformance_suite": "No ERC-20 implementation is published for Thruput, so the implementation's own token runs the published ERC-20 conformance suite."
+    }
   }
 }

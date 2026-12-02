@@ -202,18 +202,3 @@ public fun new_entry(from: address, to: address, operation: vector<u8>, amount: 
     let state = if (state == 0) State::Pending else if (state == 1) State::Paid else State::Declined;
     Entry { from, to, operation, amount, kind, state }
 }
-
-#[test_only]
-public fun new_registered(account: address): Registered { Registered { account } }
-
-#[test_only]
-public fun new_created(from: address, to: address, operation: vector<u8>, amount: u64, request: bool): Created {
-    let kind = if (request) Kind::Request else Kind::Transfer;
-    Created { from, to, operation, amount, kind }
-}
-
-#[test_only]
-public fun new_resolved(from: address, to: address, operation: vector<u8>, paid: bool): Resolved {
-    let state = if (paid) State::Paid else State::Declined;
-    Resolved { from, to, operation, state }
-}

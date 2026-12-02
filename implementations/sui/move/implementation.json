@@ -18,5 +18,91 @@
   "funding": "Manually fund the disposable wallet with Testnet SUI. The estimated starting budget is 0.1 SUI for registration, storage, and transaction fees.",
   "history": "Shared application dynamic-field tables store entries keyed by sender and operation ID, directory membership, and per-user activity indexes. Native coin and address balances include external transfers.",
   "confirmation": "Successful Sui transaction effects, bounded indexed-transaction wait, and verified application state. Saved transactions expire after the next epoch; expiry reconciliation requires retained checkpoint history and a second digest lookup.",
-  "toolchains": { "sui": "1.83.1", "node": "24.21.0", "@mysten/sui": "2.39.1" }
+  "toolchains": {
+    "sui": "1.83.1",
+    "node": "24.21.0",
+    "@mysten/sui": "2.39.1"
+  },
+  "contractTests": {
+    "files": ["contracts/tests/paymvc_tests.move"],
+    "cases": {
+      "C01": ["registration_allocates_exactly_100_credits"],
+      "C02": {
+        "excluded": "The caller is ctx.sender(), the transaction signer. No argument names the account, so a call cannot register another account."
+      },
+      "C03": ["registration_cannot_repeat"],
+      "C04": ["directory_pages_are_stable_and_bounded"],
+      "C05": [
+        "empty_directory_page_rejected",
+        "oversized_directory_page_rejected",
+        "empty_activity_page_rejected",
+        "oversized_activity_page_rejected"
+      ],
+      "C06": ["directory_pages_are_stable_and_bounded"],
+      "C07": ["canonical_scenario_and_external_transfer"],
+      "C08": ["zero_coin_rejected", "zero_request_rejected"],
+      "C09": [
+        "send_above_the_limit_rejected",
+        "excessive_request_rejected",
+        "amount_bounds_are_inclusive"
+      ],
+      "C10": {
+        "excluded": "A send needs a coin of the amount, and a transaction without enough credits cannot build that coin, so send never runs."
+      },
+      "C11": {
+        "excluded": "send and approve take a Coin that the signer already owns. The contract cannot take coins from an account, so no call can name another account's credits."
+      },
+      "C12": ["self_payment_rejected"],
+      "C13": [
+        "unregistered_sender_rejected",
+        "unregistered_recipient_rejected",
+        "send_to_an_unregistered_recipient_rejected"
+      ],
+      "C14": ["operation_cannot_be_reused"],
+      "C15": ["distinct_operations_with_the_same_values_both_succeed"],
+      "C16": [
+        "zero_operation_rejected",
+        "short_operation_rejected",
+        "long_operation_rejected"
+      ],
+      "C17": ["request_reserves_no_funds_and_decline_needs_no_coins"],
+      "C18": [
+        "stranger_cannot_approve",
+        "requester_cannot_approve",
+        "stranger_cannot_decline",
+        "requester_cannot_decline"
+      ],
+      "C19": ["canonical_scenario_and_external_transfer"],
+      "C20": ["request_reserves_no_funds_and_decline_needs_no_coins"],
+      "C21": {
+        "excluded": "An approval needs a coin of the request amount, and a transaction without enough credits cannot build that coin, so approve never runs and the request stays Pending."
+      },
+      "C22": [
+        "paid_request_cannot_be_approved",
+        "paid_request_cannot_be_declined",
+        "declined_request_cannot_be_approved",
+        "declined_request_cannot_be_declined"
+      ],
+      "C23": [
+        "paid_request_cannot_be_declined",
+        "declined_request_cannot_be_approved"
+      ],
+      "C24": ["transfer_cannot_be_approved", "transfer_cannot_be_declined"],
+      "C25": [
+        "canonical_scenario_and_external_transfer",
+        "request_reserves_no_funds_and_decline_needs_no_coins"
+      ],
+      "C26": ["entry_lookup_is_absent_then_present"],
+      "C27": [
+        "canonical_scenario_and_external_transfer",
+        "activity_cursor_is_stable_when_a_record_lands_between_pages"
+      ],
+      "C28": ["activity_cursor_is_stable_when_a_record_lands_between_pages"],
+      "C29": ["canonical_scenario_and_external_transfer"]
+    },
+    "native": {
+      "approval_requires_exact_coin": "approve takes a Coin, not an amount, so a coin larger than the request amount is rejected.",
+      "approval_rejects_a_smaller_coin": "approve takes a Coin, not an amount, so a coin smaller than the request amount is rejected."
+    }
+  }
 }

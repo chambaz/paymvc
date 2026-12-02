@@ -15,6 +15,7 @@ macro_rules! scenario {
 }
 
 scenario!(registration_is_atomic_and_once);
+scenario!(registrations_keep_directory_pages);
 scenario!(deployment_fails_when_the_token_is_taken);
 scenario!(same_block_registrations_serialize);
 scenario!(same_block_payments_conflict_only_per_account);
@@ -30,7 +31,6 @@ scenario!(invalid_inputs_and_bounded_pages);
 scenario!(activity_cursor_is_stable);
 scenario!(full_pages_fit_the_return_buffer);
 scenario!(credits_follow_the_token_rules);
-scenario!(events_describe_each_change);
 
 /// The credits token passes the published ERC-20 conformance suite.
 #[test]

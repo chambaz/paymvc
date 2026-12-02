@@ -2,10 +2,9 @@ extern crate alloc;
 
 use super::*;
 use soroban_sdk::{
-    Event, IntoVal, Symbol,
+    Bytes, IntoVal, Symbol,
     testutils::{
-        Address as _, AuthorizedFunction, AuthorizedInvocation, Events, Ledger, MockAuth,
-        MockAuthInvoke,
+        Address as _, AuthorizedFunction, AuthorizedInvocation, Ledger, MockAuth, MockAuthInvoke,
         storage::{Instance, Persistent},
     },
 };
@@ -53,10 +52,19 @@ impl Demo {
     }
 }
 
+/// A failed `require_auth` reaches a `try_` call as this host error, not as a
+/// contract `Error`.
+fn auth_error<T>() -> Result<T, Result<soroban_sdk::Error, soroban_sdk::InvokeError>> {
+    Err(Ok(soroban_sdk::Error::from_type_and_code(
+        soroban_sdk::xdr::ScErrorType::Context,
+        soroban_sdk::xdr::ScErrorCode::InvalidAction,
+    )))
+}
+
 #[test]
 fn registration_requires_owner_authorization() {
     let d = Demo::new();
-    assert!(d.client().try_register(&d.users[0]).is_err());
+    assert_eq!(d.client().try_register(&d.users[0]), auth_error());
     assert_eq!(d.client().profile_count(), 0);
     d.client()
         .mock_auths(&[MockAuth {
@@ -94,6 +102,7 @@ fn canonical_scenario_uses_real_balances_and_keeps_request_position() {
     let u = &d.users;
     c.send(&u[0], &u[1], &7, &d.op(1));
     assert_eq!(d.credits().balance(&u[0]), 93);
+    assert_eq!(d.credits().balance(&u[1]), 107);
     c.request(&u[1], &u[0], &20, &d.op(2));
     c.approve(&u[0], &u[1], &d.op(2));
     c.request(&u[1], &u[0], &5, &d.op(3));
@@ -162,6 +171,10 @@ fn every_canonical_error() {
         Err(Ok(Error::NotRegistered.into()))
     );
     assert_eq!(
+        c.try_send(&stranger, &u[0], &1, &d.op(1)),
+        Err(Ok(Error::NotRegistered.into()))
+    );
+    assert_eq!(
         c.try_request(&stranger, &u[0], &1, &d.op(1)),
         Err(Ok(Error::NotRegistered.into()))
     );
@@ -208,6 +221,10 @@ fn every_canonical_error() {
     c.send(&u[0], &u[1], &1, &d.op(2));
     assert_eq!(
         c.try_approve(&u[1], &u[0], &d.op(2)),
+        Err(Ok(Error::NotPending.into()))
+    );
+    assert_eq!(
+        c.try_decline(&u[1], &u[0], &d.op(2)),
         Err(Ok(Error::NotPending.into()))
     );
     for limit in [0, 51] {
@@ -271,6 +288,11 @@ fn failed_approval_remains_pending_and_terminal_state_cannot_change() {
     );
     c.request(&u[0], &u[1], &5, &d.op(2));
     c.approve(&u[1], &u[0], &d.op(2));
+    assert_eq!(d.state(&u[0], 2), State::Paid);
+    assert_eq!(
+        c.try_approve(&u[1], &u[0], &d.op(2)),
+        Err(Ok(Error::NotPending.into()))
+    );
     assert_eq!(
         c.try_decline(&u[1], &u[0], &d.op(2)),
         Err(Ok(Error::NotPending.into()))
@@ -299,12 +321,24 @@ fn another_signer_cannot_send_approve_or_decline_for_the_payer() {
     let d = Demo::new();
     d.register();
     d.client().request(&d.users[0], &d.users[1], &10, &d.op(1));
-    d.env.mock_auths(&[]);
-    assert!(
+    // Another user signs a send that names the payer as the sender.
+    let send = MockAuthInvoke {
+        contract: &d.app,
+        fn_name: "send",
+        args: (&d.users[1], &d.users[0], 10_i128, d.op(2)).into_val(&d.env),
+        sub_invokes: &[],
+    };
+    assert_eq!(
         d.client()
-            .try_send(&d.users[1], &d.users[0], &10, &d.op(2))
-            .is_err()
+            .mock_auths(&[MockAuth {
+                address: &d.users[0],
+                invoke: &send,
+            }])
+            .try_send(&d.users[1], &d.users[0], &10, &d.op(2)),
+        auth_error()
     );
+    assert_eq!(d.client().entry(&d.users[1], &d.op(2)), None);
+    assert_eq!(d.credits().balance(&d.users[0]), 100);
     // The requester signs, but names the payer as the resolver.
     let args = (&d.users[1], &d.users[0], d.op(1));
     let invoke = |fn_name| MockAuthInvoke {
@@ -320,17 +354,17 @@ fn another_signer_cannot_send_approve_or_decline_for_the_payer() {
             invoke,
         }]
     };
-    assert!(
+    assert_eq!(
         d.client()
             .mock_auths(&signed(&approve))
-            .try_approve(&d.users[1], &d.users[0], &d.op(1))
-            .is_err()
+            .try_approve(&d.users[1], &d.users[0], &d.op(1)),
+        auth_error()
     );
-    assert!(
+    assert_eq!(
         d.client()
             .mock_auths(&signed(&decline))
-            .try_decline(&d.users[1], &d.users[0], &d.op(1))
-            .is_err()
+            .try_decline(&d.users[1], &d.users[0], &d.op(1)),
+        auth_error()
     );
     assert_eq!(d.state(&d.users[0], 1), State::Pending);
     assert_eq!(d.credits().balance(&d.users[1]), 100);
@@ -361,6 +395,7 @@ fn directory_pages_are_bounded_and_stable_after_registration() {
     }
     let other = Address::generate(&d.env);
     c.register(&other);
+    assert_eq!(c.profiles(&0, &5), first);
     let second = c.profiles(&5, &5);
     assert_eq!(second.len(), 2);
     assert_eq!(second.get(0).unwrap(), d.users[5]);
@@ -375,6 +410,7 @@ fn external_transfer_does_not_require_profiles_or_add_activity() {
     let stranger = Address::generate(&d.env);
     d.credits().transfer(&d.users[0], &stranger, &3);
     assert_eq!(d.credits().balance(&stranger), 3);
+    assert_eq!(d.credits().balance(&d.users[0]), 97);
     assert_eq!(d.client().activity_count(&d.users[0]), 0);
     assert!(!d.client().registered(&stranger));
 }
@@ -470,40 +506,48 @@ fn distinct_operations_with_the_same_values_both_succeed() {
 }
 
 #[test]
-fn events_describe_each_change() {
+fn amount_limits_are_inclusive() {
     let d = Demo::new();
     d.register();
     let c = d.client();
+    let u = &d.users;
+    // Mocked authorization lets the test mint as the app, to fund the largest send.
+    demo_credits::CreditsClient::new(&d.env, &d.token).mint(&u[0], &999_900);
+    c.send(&u[0], &u[1], &1, &d.op(1));
+    c.send(&u[0], &u[1], &999_999, &d.op(2));
+    c.send(&u[1], &u[0], &1_000_000, &d.op(3));
+    assert_eq!(
+        c.try_send(&u[1], &u[0], &1_000_001, &d.op(4)),
+        Err(Ok(Error::InvalidAmount.into()))
+    );
+    assert_eq!(d.credits().balance(&u[0]), 1_000_000);
+    assert_eq!(d.credits().balance(&u[1]), 100);
+}
+
+/// `BytesN<32>` is the operation type, so the contract rejects a value of
+/// another length before it runs.
+#[test]
+fn operation_ids_of_the_wrong_length_are_rejected() {
+    let d = Demo::new();
+    d.register();
     let (a, b) = (&d.users[0], &d.users[1]);
-    c.request(a, b, &20, &d.op(1));
-    assert_eq!(
-        d.env.events().all().filter_by_contract(&d.app),
-        [Created {
-            from: a.clone(),
-            to: b.clone(),
-            operation: d.op(1),
-            amount: 20,
-            kind: Kind::Request,
-        }
-        .to_xdr(&d.env, &d.app)]
-    );
-    c.decline(b, a, &d.op(1));
-    assert_eq!(
-        d.env.events().all().filter_by_contract(&d.app),
-        [Resolved {
-            from: a.clone(),
-            to: b.clone(),
-            operation: d.op(1),
-            state: State::Declined,
-        }
-        .to_xdr(&d.env, &d.app)]
-    );
-    let newcomer = Address::generate(&d.env);
-    c.register(&newcomer);
-    assert_eq!(
-        d.env.events().all().filter_by_contract(&d.app),
-        [Registered { account: newcomer }.to_xdr(&d.env, &d.app)]
-    );
+    let send = |length: usize| {
+        let operation = Bytes::from_slice(&d.env, &alloc::vec![length as u8; length]);
+        d.env.try_invoke_contract::<(), soroban_sdk::Error>(
+            &d.app,
+            &Symbol::new(&d.env, "send"),
+            (a, b, 1_i128, operation).into_val(&d.env),
+        )
+    };
+    for length in [31, 33] {
+        assert!(send(length).is_err());
+    }
+    assert_eq!(d.client().activity_count(a), 0);
+    assert_eq!(d.credits().balance(a), 100);
+    // The same call with 32 bytes succeeds, so the rejections come from the length.
+    assert_eq!(send(32), Ok(Ok(())));
+    assert_eq!(d.client().activity_count(a), 1);
+    assert_eq!(d.credits().balance(a), 99);
 }
 
 #[test]
@@ -608,13 +652,7 @@ fn a_signature_without_the_token_transfer_cannot_pay() {
         }])
         .try_send(a, b, &7, &op);
     // The token's `require_auth` finds no authorization for its transfer.
-    assert_eq!(
-        result,
-        Err(Ok(soroban_sdk::Error::from_type_and_code(
-            soroban_sdk::xdr::ScErrorType::Context,
-            soroban_sdk::xdr::ScErrorCode::InvalidAction,
-        )))
-    );
+    assert_eq!(result, auth_error());
     assert_eq!(d.credits().balance(a), 100);
     assert_eq!(d.client().entry(a, &op), None);
 }

@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readFile, readdir } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { join, relative, resolve } from "node:path";
+import { caseIds, checkContractTests } from "./contract-tests.mjs";
 
 // Checks that each implementation's shared files match. Run it from one
 // implementation folder to check that folder, or from the repository root to
@@ -187,8 +188,18 @@ function checkEvidence(path, text) {
     problems.push(`${path} contains a field that may hold private material`);
   return problems;
 }
+// Every implementation maps each contract case in docs/testing.md to its tests.
+const cases = caseIds(await read(join(root, "docs/testing.md")));
 for (const folder of await implementations()) {
   const name = relative(root, folder);
+  failures.push(
+    ...(await checkContractTests(
+      name,
+      folder,
+      JSON.parse(await read(join(folder, "implementation.json"))),
+      cases,
+    )),
+  );
   for (const [canonical, local] of snapshots)
     if (
       (await read(join(folder, local))) !== (await read(join(root, canonical)))
@@ -240,4 +251,4 @@ if (failures.length) {
   console.error(failures.join("\n"));
   process.exit(1);
 }
-console.log("Shared files and test snapshots match.");
+console.log("Shared files, test snapshots, and contract test cases match.");

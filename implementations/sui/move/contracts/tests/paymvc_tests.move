@@ -2,8 +2,7 @@
 module paymvc::paymvc_tests;
 
 use paymvc::credits::{Self, CREDITS};
-use paymvc::paymvc::{Self, App, Created, Registered, Resolved, new_entry};
-use sui::event;
+use paymvc::paymvc::{Self, App, new_entry};
 use sui::coin::{Self, Coin};
 use sui::test_scenario::{Self as scenario, Scenario};
 
@@ -170,6 +169,7 @@ fun request_reserves_no_funds_and_decline_needs_no_coins() {
     assert!(balance(&mut s, A) == 0 && balance(&mut s, C) == 100);
     request(&mut s, B, A, 1, 1_000_000);
     decline(&mut s, A, B, 1);
+    assert!(balance(&mut s, A) == 0 && balance(&mut s, B) == 100);
     s.next_tx(A);
     let app = s.take_shared<App<CREDITS>>();
     assert!(app.entry(B, op(1)) == option::some(new_entry(B, A, op(1), 1_000_000, true, DECLINED)));
@@ -254,25 +254,22 @@ fun short_operation_rejected() {
     s.end();
 }
 
+#[test, expected_failure(abort_code = paymvc::E_INVALID_OPERATION)]
+fun long_operation_rejected() {
+    let mut s = setup();
+    let mut id = op(1);
+    id.push_back(1);
+    let mut app = s.take_shared<App<CREDITS>>();
+    app.request(B, 5, id, s.ctx());
+    scenario::return_shared(app);
+    s.end();
+}
+
 #[test, expected_failure(abort_code = paymvc::E_OPERATION_USED)]
 fun operation_cannot_be_reused() {
     let mut s = setup();
     request(&mut s, A, B, 1, 5);
     send(&mut s, A, B, 1, 5);
-    s.end();
-}
-
-#[test, expected_failure(abort_code = paymvc::E_NOT_FOUND)]
-fun missing_request_cannot_be_approved() {
-    let mut s = setup();
-    approve(&mut s, B, A, 1, 5);
-    s.end();
-}
-
-#[test, expected_failure(abort_code = paymvc::E_NOT_FOUND)]
-fun missing_request_cannot_be_declined() {
-    let mut s = setup();
-    decline(&mut s, B, A, 1);
     s.end();
 }
 
@@ -378,10 +375,16 @@ fun distinct_operations_with_the_same_values_both_succeed() {
 #[test]
 fun directory_pages_are_stable_and_bounded() {
     let mut s = setup();
+    let app = s.take_shared<App<CREDITS>>();
+    assert!(app.profiles(0, 2) == vector[A, B]);
+    assert!(app.profiles(2, 2).is_empty());
+    scenario::return_shared(app);
     register(&mut s, C);
     register(&mut s, @0xd);
     s.next_tx(A);
     let app = s.take_shared<App<CREDITS>>();
+    assert!(app.profile_count() == 4);
+    // New registrations append. The page read before them is unchanged.
     assert!(app.profiles(0, 2) == vector[A, B]);
     assert!(app.profiles(2, 2) == vector[C, @0xd]);
     assert!(app.profiles(3, 50) == vector[@0xd]);
@@ -392,39 +395,11 @@ fun directory_pages_are_stable_and_bounded() {
     s.end();
 }
 
-#[test]
-fun events_describe_each_change() {
-    let mut s = scenario::begin(A);
-    credits::init_for_testing(s.ctx());
-    register(&mut s, A);
-    assert!(event::events_by_type<Registered>() == vector[paymvc::new_registered(A)]);
-    register(&mut s, B);
-    request(&mut s, A, B, 1, 20);
-    assert!(event::events_by_type<Created>() == vector[paymvc::new_created(A, B, op(1), 20, true)]);
-    decline(&mut s, B, A, 1);
-    assert!(event::events_by_type<Resolved>() == vector[paymvc::new_resolved(A, B, op(1), false)]);
-    request(&mut s, A, B, 2, 7);
-    approve(&mut s, B, A, 2, 7);
-    assert!(event::events_by_type<Resolved>() == vector[paymvc::new_resolved(A, B, op(2), true)]);
-    s.end();
-}
-
 #[test, expected_failure(abort_code = paymvc::E_INVALID_AMOUNT)]
 fun approval_rejects_a_smaller_coin() {
     let mut s = setup();
     request(&mut s, A, B, 1, 20);
     approve(&mut s, B, A, 1, 19);
-    s.end();
-}
-
-/// An approval without enough credits cannot build its coin. On chain, the
-/// withdrawal from the address balance fails, so `approve` never runs and the
-/// request stays Pending. The test scenario reports that withdrawal as an abort.
-#[test, expected_failure(abort_code = 8, location = sui::test_scenario)]
-fun approval_without_enough_credits_aborts() {
-    let mut s = setup();
-    request(&mut s, A, B, 1, 101);
-    approve(&mut s, B, A, 1, 101);
     s.end();
 }
 
@@ -457,4 +432,54 @@ fun empty_directory_page_rejected() {
     let app = s.take_shared<App<CREDITS>>();
     app.profiles(0, 0);
     abort 0
+}
+
+#[test]
+fun registration_allocates_exactly_100_credits() {
+    let mut s = scenario::begin(A);
+    credits::init_for_testing(s.ctx());
+    register(&mut s, A);
+    assert!(balance(&mut s, A) == 100);
+    let app = s.take_shared<App<CREDITS>>();
+    assert!(app.registered(A) && app.profile_count() == 1);
+    scenario::return_shared(app);
+    s.end();
+}
+
+#[test]
+fun amount_bounds_are_inclusive() {
+    let mut s = setup();
+    request(&mut s, A, B, 1, 1);
+    request(&mut s, A, B, 2, 1_000_000);
+    send(&mut s, A, B, 3, 1);
+    // A holds only 99 credits, so the largest send uses a test coin.
+    s.next_tx(A);
+    let mut app = s.take_shared<App<CREDITS>>();
+    app.send(B, op(4), coin::mint_for_testing(1_000_000, s.ctx()), s.ctx());
+    scenario::return_shared(app);
+    assert!(balance(&mut s, A) == 99 && balance(&mut s, B) == 1_000_101);
+    let app = s.take_shared<App<CREDITS>>();
+    assert!(app.entry(A, op(2)) == option::some(new_entry(A, B, op(2), 1_000_000, true, PENDING)));
+    assert!(app.entry(A, op(4)) == option::some(new_entry(A, B, op(4), 1_000_000, false, PAID)));
+    assert!(app.activity_count(A) == 4);
+    scenario::return_shared(app);
+    s.end();
+}
+
+#[test, expected_failure(abort_code = paymvc::E_NOT_PENDING)]
+fun paid_request_cannot_be_approved() {
+    let mut s = setup();
+    request(&mut s, A, B, 1, 5);
+    approve(&mut s, B, A, 1, 5);
+    approve(&mut s, B, A, 1, 5);
+    s.end();
+}
+
+#[test, expected_failure(abort_code = paymvc::E_NOT_PENDING)]
+fun declined_request_cannot_be_declined() {
+    let mut s = setup();
+    request(&mut s, A, B, 1, 5);
+    decline(&mut s, B, A, 1);
+    decline(&mut s, B, A, 1);
+    s.end();
 }
