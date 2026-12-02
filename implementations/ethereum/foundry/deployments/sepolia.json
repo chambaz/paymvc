@@ -1,9 +1,9 @@
 {
   "chainId": 11155111,
   "rpcUrl": "https://ethereum-sepolia-rpc.publicnode.com",
-  "address": "0x64ae6266419e53f335c5bc5b8de03e00acb24667",
-  "token": "0xE534082A075c3f5737EE688AD1f08d923F77Ff46",
-  "deploymentBlock": "12172394",
-  "codeHash": "0x52aa2cda1ab2a8f5353f9754c872b3fe3c93433d754b8f22d16332454c98b169",
+  "address": "0x382de09e3459f20dc3a9176817df8eb85ad9d991",
+  "token": "0xc1338e2e067d5F654D47Ef888e612E40162a693d",
+  "deploymentBlock": "12253448",
+  "codeHash": "0x5726f37482f8a8d8224165bd8b0c1d79713de511b1b2283f50f717488ab7e73d",
   "faucetUrl": "https://cloud.google.com/application/web3/faucet/ethereum/sepolia"
 }

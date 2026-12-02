@@ -1,9 +1,9 @@
 {
   "chainId": 46630,
   "rpcUrl": "https://rpc.testnet.chain.robinhood.com",
-  "address": "0x32fd3c98e5879d5782bf8ed4eb1124dc94de2b85",
-  "token": "0xeB522b611e5BBA67e18cA556A0FB53461fC16Cb5",
-  "deploymentBlock": "155691492",
-  "codeHash": "0xd66e45e84dcf42a8cd63aea5a099dcad5ebd49744a87260923e6297b3464e10f",
+  "address": "0x1ee1d8b3f39aebba08804e38b42aa4f63b72df24",
+  "token": "0x0810914E5FD6E9b9210128A87032F066DCb82aE4",
+  "deploymentBlock": "159940034",
+  "codeHash": "0x6fb453c973f92a9d84a90e156a361e90377d33d70f58d4c81eaa7c6006b60050",
   "faucetUrl": "https://faucet.testnet.chain.robinhood.com"
 }

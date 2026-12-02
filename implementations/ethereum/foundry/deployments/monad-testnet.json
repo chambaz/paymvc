@@ -1,9 +1,9 @@
 {
   "chainId": 10143,
   "rpcUrl": "https://testnet-rpc.monad.xyz",
-  "address": "0xefbca99b5e62009cea94384f3d5fe043c1104876",
-  "token": "0x190ddD5f2F939d02CbFA3406c9FdC3b61a1D41d7",
-  "deploymentBlock": "81184176",
-  "codeHash": "0xa5f6756120ee2ba1da69d21692cf8a5dc1611c4c0a2bdbceab365b454ba9163d",
+  "address": "0x9d7b721467ae8297119a4d6eb20f2851ae64e453",
+  "token": "0x71a474948e7e5aEf9c93003835a3fA691da71D27",
+  "deploymentBlock": "84519461",
+  "codeHash": "0x1f83cfe4e66642d14c8e07f623ee29932ed71951016ea7b122da70d6a5d38891",
   "faucetUrl": "https://faucet.monad.xyz"
 }

@@ -1,9 +1,9 @@
 {
   "chainId": 84532,
   "rpcUrl": "https://sepolia.base.org",
-  "address": "0xec629747aac1cd22cf304584d475b12b3964b611",
-  "token": "0xB1F2f71fC4582A0eB3639d6F4eaCC1d56A744178",
-  "deploymentBlock": "61088776",
-  "codeHash": "0xbccb766b1e62f16f8c530e3b5ad7eb04650d23a0180df5a974ab71a60775d94f",
+  "address": "0x0ade65a9c0291665ed7d2549328269b410c58f78",
+  "token": "0x3F548bC8c5fC12c7da8DA4e29Eb8830F1cbE9Cfd",
+  "deploymentBlock": "66240548",
+  "codeHash": "0xdd2753617175ea80c3d7d1e7c794ca61d0038dca04b0c746b3fd1150dba00d70",
   "faucetUrl": "https://portal.cdp.coinbase.com/onchain-tools/faucet"
 }
