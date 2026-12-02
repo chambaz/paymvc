@@ -18,5 +18,73 @@
   "history": "Paginated on-chain PayMVC records; standard token transfers are not indexed.",
   "confirmation": "One successful receipt at the network's confirmation tag (Monad: safe; others: latest) and verified application state at its block. Replacement is inferred only from a nonce used at a finalized block. No irreversible-finality claim.",
   "hostedUrl": "https://ethereum.paymvc.com",
-  "toolchains": { "node": "24.21.0", "foundry": "1.7.1", "solidity": "0.8.30" }
+  "toolchains": {
+    "node": "24.21.0",
+    "foundry": "1.7.1",
+    "solidity": "0.8.30"
+  },
+  "contractTests": {
+    "files": ["test/PayMVC.t.sol"],
+    "cases": {
+      "C01": [
+        "testRegistrationAndMintAuthority",
+        "testDirectoryRegistrationIsAtomicAndUnique"
+      ],
+      "C02": {
+        "excluded": "register() takes no account argument and registers msg.sender, which no caller can forge."
+      },
+      "C03": [
+        "testRegistrationAndMintAuthority",
+        "testDirectoryRegistrationIsAtomicAndUnique"
+      ],
+      "C04": ["testDirectoryBoundedStablePages"],
+      "C05": ["testDirectoryBoundedStablePages"],
+      "C06": ["testDirectoryBoundedStablePages"],
+      "C07": ["testSendCreatesPaidTransferInOneCall"],
+      "C08": ["testCanonicalValidationErrors", "testSendValidatesBeforePaying"],
+      "C09": [
+        "testAmountLimitsAreInclusive",
+        "testCanonicalValidationErrors",
+        "testSendValidatesBeforePaying"
+      ],
+      "C10": ["testInsufficientTransferRollsBackEverything"],
+      "C11": ["testOnlyTheCallerCanBeDebited"],
+      "C12": ["testCanonicalValidationErrors", "testSendValidatesBeforePaying"],
+      "C13": ["testCanonicalValidationErrors", "testSendValidatesBeforePaying"],
+      "C14": ["testReplayAndDistinctOperations"],
+      "C15": ["testReplayAndDistinctOperations"],
+      "C16": ["testCanonicalValidationErrors"],
+      "C17": ["testInsufficientApprovalStaysPending"],
+      "C18": [
+        "testApprovalAuthorizationAndAtomicity",
+        "testDeclineNeedsNoCreditsOrPermit"
+      ],
+      "C19": ["testApprovalAuthorizationAndAtomicity"],
+      "C20": ["testDeclineNeedsNoCreditsOrPermit"],
+      "C21": ["testInsufficientApprovalStaysPending"],
+      "C22": [
+        "testApprovalAuthorizationAndAtomicity",
+        "testDeclineNeedsNoCreditsOrPermit"
+      ],
+      "C23": [
+        "testApprovalAuthorizationAndAtomicity",
+        "testDeclineNeedsNoCreditsOrPermit"
+      ],
+      "C24": ["testTransferCannotBeApprovedOrDeclined"],
+      "C25": ["testExternalTransferNotInAppHistory"],
+      "C26": ["testEntryLookup"],
+      "C27": ["testActivityCursorIsStable"],
+      "C28": ["testActivityCursorIsStable"],
+      "C29": [
+        "testActivityCursorIsStable",
+        "testApprovalAuthorizationAndAtomicity"
+      ]
+    },
+    "native": {
+      "testUsedPermitFallsBackToItsAllowance": "EVM pays through EIP-2612 permits: a permit that someone else used first still pays through the allowance it set.",
+      "testPaymentNeedsAMatchingPermit": "EVM pays through EIP-2612 permits: a permit for a lower amount or for another owner sets no allowance, so the payment fails.",
+      "testExpiredOrMisdirectedPermitPaysNothing": "EVM pays through EIP-2612 permits: an expired permit or a permit for another spender sets no allowance.",
+      "testStandardAllowancePaysWithoutAValidPermit": "EVM pays through EIP-2612 permits: a standard ERC-20 allowance pays when the permit is not valid."
+    }
+  }
 }
