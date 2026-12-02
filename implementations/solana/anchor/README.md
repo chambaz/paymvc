@@ -84,7 +84,7 @@ The two 1 KB activity accounts in `send` and `request` are boxed, so the instruc
 - **Address lookup tables.** A `send` that creates the receiver's token account uses 16 accounts, well inside the transaction size limit.
 - **Durable nonces.** They remove blockhash expiry, which the recovery proof relies on. Proving that a nonce transaction cannot land would need an extra nonce advance.
 - **Zero-copy accounts.** They would save some compute on the 1 KB pages, at the cost of readability.
-- **Pinocchio.** A framework-free program uses far fewer compute units. It belongs in its own implementation, not in this Anchor reference.
+- **Pinocchio.** A framework-free program uses far fewer compute units. [Solana / Pinocchio](../pinocchio/README.md) is the same app without a framework.
 
 ## 3. Token model
 

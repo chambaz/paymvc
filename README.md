@@ -12,12 +12,13 @@ Try it live at **[www.paymvc.com](https://www.paymvc.com)**. Each network has it
 | ---------------------------------------------------------------- | ---------------------------------------------------------------------- | ---------------------- |
 | [Ethereum / Foundry](implementations/ethereum/foundry/README.md) | Ethereum Sepolia, Base Sepolia, Robinhood Chain Testnet, Monad Testnet | 5173, 5177, 5187, 5179 |
 | [Solana / Anchor](implementations/solana/anchor/README.md)       | Solana Devnet                                                          | 5175                   |
+| [Solana / Pinocchio](implementations/solana/pinocchio/README.md) | Solana Devnet                                                          | 5191                   |
 | [Stellar / Soroban](implementations/stellar/soroban/README.md)   | Stellar Testnet                                                        | 5181                   |
 | [Sui / Move](implementations/sui/move/README.md)                 | Sui Testnet                                                            | 5183                   |
 | [Aptos / Move](implementations/aptos/move/README.md)             | Aptos Testnet                                                          | 5185                   |
 | [Thruput / Rust](implementations/thruput/rust/README.md)         | Thruput Futurenet                                                      | 5189                   |
 
-Each folder is a complete, independent example: contract, frontend, signing, tests, and deployment scripts. The four EVM networks share one implementation with separate network configurations.
+Each folder is a complete, independent example: contract, frontend, signing, tests, and deployment scripts. The four EVM networks share one implementation with separate network configurations. Solana has two implementations, one per framework.
 
 The project landing page is in [`web/`](web/README.md). It has no chain code and runs on port 5170.
 

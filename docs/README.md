@@ -22,6 +22,7 @@ PayMVC is one small payments app, built on many smart contract platforms. Each i
 | ------------------ | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
 | Ethereum / Foundry | Ethereum Sepolia, Base Sepolia, Robinhood Chain Testnet, Monad Testnet | [`implementations/ethereum/foundry`](../implementations/ethereum/foundry/README.md) |
 | Solana / Anchor    | Solana Devnet                                                          | [`implementations/solana/anchor`](../implementations/solana/anchor/README.md)       |
+| Solana / Pinocchio | Solana Devnet                                                          | [`implementations/solana/pinocchio`](../implementations/solana/pinocchio/README.md) |
 | Stellar / Soroban  | Stellar Testnet                                                        | [`implementations/stellar/soroban`](../implementations/stellar/soroban/README.md)   |
 | Sui / Move         | Sui Testnet                                                            | [`implementations/sui/move`](../implementations/sui/move/README.md)                 |
 | Aptos / Move       | Aptos Testnet                                                          | [`implementations/aptos/move`](../implementations/aptos/move/README.md)             |

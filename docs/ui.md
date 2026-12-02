@@ -14,7 +14,7 @@ Every implementation shows the same interface. The view code is shared: copy `sr
 ## Header
 
 - The `paymvc.` logo links to the app home.
-- The **Implementation** selector lists every implementation in this order: Ethereum, Base, Robinhood, Monad, Solana · Anchor, Sui, Aptos, Stellar, Thruput. Implementations on one network are next to each other, in alphabetical order of framework. Each option shows the network and framework, for example "Solana · Anchor".
+- The **Implementation** selector lists every implementation in this order: Ethereum, Base, Robinhood, Monad, Solana · Anchor, Solana · Pinocchio, Sui, Aptos, Stellar, Thruput. Implementations on one network are next to each other, in alphabetical order of framework. Each option shows the network and framework, for example "Solana · Anchor".
 - The theme toggle has the accessible label **Dark mode**. Its pressed state shows whether dark mode is on. It shows a sun in light mode and a moon in dark mode.
 - The theme follows the system preference until the visitor chooses a mode. The choice is saved per origin, apart from wallet data. `public/theme.js` applies it before the first render, to prevent a flash. Theme switching works when storage is not available.
 - The selector and the theme toggle have the same height.
