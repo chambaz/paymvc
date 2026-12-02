@@ -60,5 +60,119 @@
         "hash": "0x91e79d73dd184ef52b2f8675ad3f578b2dc6facd6c97be557255d21f9107fed7"
       }
     ]
-  }
+  },
+  "browser": [
+    {
+      "revision": "64487d3898c16ea053be177a8b0ed77f9beab762",
+      "date": "2026-12-02T00:42:30.569Z",
+      "viewport": "desktop",
+      "result": "passed",
+      "balances": {
+        "a": "85",
+        "b": "115"
+      },
+      "activity": {
+        "a": 4,
+        "b": 4
+      },
+      "transactions": [
+        {
+          "step": "a register",
+          "hash": "0xaf27721294af1caa15e20fc328abb3cee2be1b59537d3a8435d06af8a2175593"
+        },
+        {
+          "step": "b register",
+          "hash": "0x4edf03e259c81b3cccfcf21a7b5a21f912c1fcab027bbe5e71129f66b00c4c31"
+        },
+        {
+          "step": "a send 7",
+          "hash": "0x1e9c1e5230dbad4fee2f606ba43aed65f546106770a0a1cc481a6209c595c15f"
+        },
+        {
+          "step": "b request 20",
+          "hash": "0x0d60cf57d50629f4757ddc8156481bdf2271e857c6335c05b7dee6f4925c8ac4"
+        },
+        {
+          "step": "a approve 20",
+          "hash": "0x6c514aa679a945a369768f9c51ec9255c0a3c5dc8adae85bd8b5d321d51ac86a"
+        },
+        {
+          "step": "b request 5",
+          "hash": "0x8f4aed644d7ce1eed5838e2f82799cdb11b8d29aca19d7860bc34e658cb6e34b"
+        },
+        {
+          "step": "a decline 5",
+          "hash": "0x741f8eeb22a3d6878f9b1d31893432810c86021b32769ab228241858a7bf58c0"
+        },
+        {
+          "step": "a request 9",
+          "hash": "0x2540fdc274df6e3050ca81bba44089ce7101dbe598100cfb57460268ec158ea3"
+        },
+        {
+          "step": "b approve 9",
+          "hash": "0x4489cacd04f66262cac3d729c406f48792818fdad0e0418304b0d8ec2327a04b"
+        },
+        {
+          "step": "b external transfer 3",
+          "hash": "0x6072c1768c23874206770a22edd0ff436b3b3e7b0029703a116824161db13b9b"
+        }
+      ]
+    },
+    {
+      "revision": "64487d3898c16ea053be177a8b0ed77f9beab762",
+      "date": "2026-12-02T00:43:32.638Z",
+      "viewport": "mobile",
+      "result": "passed",
+      "balances": {
+        "a": "85",
+        "b": "115"
+      },
+      "activity": {
+        "a": 4,
+        "b": 4
+      },
+      "transactions": [
+        {
+          "step": "a register",
+          "hash": "0x9a91557109c3405ddeef8df3137b70a05d5f9b5c8f557c66ccdab1e147664e47"
+        },
+        {
+          "step": "b register",
+          "hash": "0x6b3eb0552f1399a465deeedc359f6ae1c5c2cc2a16474f4390c7aae939209afb"
+        },
+        {
+          "step": "a send 7",
+          "hash": "0xf949840075f64e72035615c53f7ba3fcc3d050879ccc47ec049d5b4c9ac6c14d"
+        },
+        {
+          "step": "b request 20",
+          "hash": "0x9d8a2a34a47d530e994d74c97229af8671246a1e9a3f5dc96f6435bb095deb78"
+        },
+        {
+          "step": "a approve 20",
+          "hash": "0x161d5bc9063782cd9b60772d44b37ce22023819ba87e84be0690e25a54549a83"
+        },
+        {
+          "step": "b request 5",
+          "hash": "0xed0014cddc6eb12ffff42d4fb5578542708b69f74370572f5f6b5f7fc95037d1"
+        },
+        {
+          "step": "a decline 5",
+          "hash": "0xc70e6c2d8d7327b646dbd0f3a19e7e5806601c97bdae816d2babaab0d0b1e397"
+        },
+        {
+          "step": "a request 9",
+          "hash": "0x8112ff21d511ed2ee5c58179ac188ad47e165b4d7f4618a0f6934f9040cedb32"
+        },
+        {
+          "step": "b approve 9",
+          "hash": "0xb853f73392399bf4c4e182cf50d1f4b58d8e4f64708198c14bba048724ddc247"
+        },
+        {
+          "step": "b external transfer 3",
+          "hash": "0x5dd69fcdf87bdb56626446edaa0109caced4918512b73a91ba42f0f06d45b1b7"
+        }
+      ]
+    }
+  ]
 }
