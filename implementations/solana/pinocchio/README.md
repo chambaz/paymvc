@@ -91,21 +91,23 @@ Anchor checks the accounts from attributes before the handler runs. Here, `proce
 - **Accounts are explicit.** Each instruction lists the accounts it reads or writes. The client passes the activity pages and the token accounts. The generated client derives the profiles, the entry, and the directory from the arguments.
 - **The client creates the credit account.** `register` mints into a token account of the demo mint that the owner owns. The client adds the associated token program's idempotent create instruction before `register`, in the same transaction, so registration stays atomic.
 - **All errors are the program's own.** The program raises the nine canonical errors that apply, with codes from 6000. Codes that start at 6000 cannot be confused with the small codes of SPL Token and the System Program, which a CPI failure reports at the same instruction. `InvalidPage` is absent: there is no read instruction, and the client limits each read to 1 to 50 records. A stale page is the built-in `InvalidSeeds`.
-- **`register` accepts any credit account of the owner.** It mints into any demo-mint token account that the owner owns; Anchor requires the associated token account. Only the owner signs `register`, and the client always passes the associated token account. Payments must reach the recipient's associated token account.
+- **`register` accepts any credit account of the owner.** This is a choice in this program, not a Pinocchio limit: one `receiving_credits` call would match Anchor. It mints into any demo-mint token account that the owner owns; Anchor requires the associated token account. Only the owner signs `register`, and the client always passes the associated token account. Payments must reach the recipient's associated token account.
 - **Errors name the slot, not the cause.** `InvalidSeeds` means that an account is not the one the instruction needs: a stale page, another owner's profile or entry, a recipient account that is not the associated token account, or a wrong fixed address. Any wrong account in a profile slot gives `NotRegistered`, and in the entry slot `NotFound`. This client derives all these accounts itself, so in practice only a stale page reaches its `InvalidSeeds` message.
 - **`approve` and `decline` take `from` and `operation`.** The program checks that the entry's stored sender and operation ID match them.
 
 ### Compute units
 
-Typical values. The cost of a bump search depends on the keys, so each run with other keys gives other numbers. `tests/payments.rs` measures each instruction with fixed keys and checks it against an upper bound:
+`tests/payments.rs` measures each instruction with fixed keys and checks it against an upper bound. These are its numbers; run `cargo test instructions_stay_well_below -- --nocapture` to print them:
 
 | Instruction | Pinocchio | Anchor | Notes                                                                                         |
 | ----------- | --------: | -----: | --------------------------------------------------------------------------------------------- |
-| `register`  |     6,000 | 56,000 | Anchor also creates the credit account inside `register`                                      |
-| `send`      |    21,000 | 54,000 | Creates the entry and both participants' first activity pages; checks the recipient's account |
-| `request`   |     5,000 | 34,000 | Creates the entry                                                                             |
-| `approve`   |     3,800 | 23,000 | Checks the requester's associated token address                                               |
-| `decline`   |       180 |  7,000 |                                                                                               |
+| `register`  |    10,448 | 56,000 | Anchor also creates the credit account inside `register`                                      |
+| `send`      |    21,060 | 54,000 | Creates the entry and both participants' first activity pages; checks the recipient's account |
+| `request`   |     9,426 | 34,000 | Creates the entry. The test's second request, with another operation ID, uses 3,426           |
+| `approve`   |     5,964 | 23,000 | Checks the requester's associated token address                                               |
+| `decline`   |       178 |  7,000 |                                                                                               |
+
+Other keys give other numbers: over random keys, `register` averages about 6,000, `request` about 5,000, and `approve` about 4,000.
 
 Most of the cost is the search for canonical bumps: each new account, and each check of a receiving associated token address, tries bumps at about 1,500 units per try, so the numbers vary with each key. The rest is the CPIs to the System and Token programs. The program binary is 32 KB, against Anchor's 312 KB, so its deployment pays about a tenth of the rent.
 
