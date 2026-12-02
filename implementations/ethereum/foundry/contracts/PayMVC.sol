@@ -50,7 +50,10 @@ contract PayMVC {
     mapping(address account => bool) public registered;
     address[] private directory;
     mapping(address from => mapping(bytes32 operation => Record)) private records;
-    // Per-account indexes make history readable without an off-chain indexer.
+    /// @dev Per-account keys make history readable without an off-chain indexer. Each
+    /// history item takes its own new slots. Packed indexes would use fewer slots, but a
+    /// push that starts a packed slot costs more than one that fills it, so a payment's gas
+    /// would depend on the payments before it in the same block.
     mapping(address account => Key[]) private history;
 
     event Registered(address indexed account);
@@ -61,7 +64,9 @@ contract PayMVC {
         uint256 amount,
         Kind kind
     );
-    event Resolved(address indexed from, bytes32 indexed operation, State state);
+    event Resolved(
+        address indexed from, bytes32 indexed operation, address indexed to, State state
+    );
 
     error AlreadyRegistered();
     error NotRegistered();
@@ -117,13 +122,13 @@ contract PayMVC {
         Record storage found = pending(from, operation);
         found.state = State.Paid;
         pay(from, found.amount, deadline, v, r, s);
-        emit Resolved(from, operation, State.Paid);
+        emit Resolved(from, operation, msg.sender, State.Paid);
     }
 
     /// @notice Declines the pending request `(from, operation)`. No funds move.
     function decline(address from, bytes32 operation) external {
         pending(from, operation).state = State.Declined;
-        emit Resolved(from, operation, State.Declined);
+        emit Resolved(from, operation, msg.sender, State.Declined);
     }
 
     function profileCount() external view returns (uint256) {

@@ -21,6 +21,8 @@ import {
 } from "../../src/chain/session";
 
 const mocks = vi.hoisted(() => ({ read: vi.fn(), transact: vi.fn() }));
+/** The receipt that a confirmed transaction returns. Reads after it use its block. */
+const receipt = { blockNumber: 9n };
 vi.mock("../../src/chain/config", async (original) => ({
   ...(await original<typeof import("../../src/chain/config")>()),
   publicClient: () => ({
@@ -103,6 +105,7 @@ beforeEach(() => {
       return ["0x0f", "PayMVC Demo Credits", "1", 31337n, config.token];
     throw new Error(`Unexpected read: ${functionName}`);
   });
+  mocks.transact.mockResolvedValue(receipt);
 });
 it("reconciles the saved transaction and verifies the existing entry", async () => {
   session.journal[intent.operation] = {
@@ -133,6 +136,7 @@ it("signs one send with a permit for exactly this payment", async () => {
   entry = undefined;
   mocks.transact.mockImplementation(async () => {
     entry = created;
+    return receipt;
   });
   await run();
   expect(mocks.transact).toHaveBeenCalledTimes(1);
@@ -191,6 +195,7 @@ it("never signs a new permit for a saved transaction", async () => {
   entry = undefined;
   mocks.transact.mockImplementation(async () => {
     entry = created;
+    return receipt;
   });
   await run();
   expect(mocks.transact.mock.calls[0]![6]).toBe("0x");
@@ -200,6 +205,39 @@ it("never signs a new permit for a saved transaction", async () => {
 });
 it("reports a pending result when the entry is not visible yet", async () => {
   entry = undefined;
+  await expect(run()).rejects.toThrow("still updating");
+});
+it("reads at the receipt's block when the latest read lacks the effect", async () => {
+  const created = entry;
+  entry = undefined;
+  mocks.transact.mockImplementation(async () => receipt);
+  mocks.read.mockImplementation(async ({ functionName, blockNumber }) => {
+    if (functionName === "entry") {
+      if (blockNumber === 9n) return created;
+      throw notFound;
+    }
+    if (functionName === "balanceOf") return 100n;
+    if (functionName === "nonces") return 4n;
+    if (functionName === "eip712Domain")
+      return ["0x0f", "PayMVC Demo Credits", "1", 31337n, config.token];
+    if (functionName === "token") return config.token;
+    if (functionName === "decimals") return 0;
+    throw new Error(`Unexpected read: ${functionName}`);
+  });
+  await run();
+  expect(mocks.read).toHaveBeenLastCalledWith(
+    expect.objectContaining({ functionName: "entry", blockNumber: 9n }),
+  );
+});
+it("leaves the result pending when no node serves the receipt's block", async () => {
+  entry = undefined;
+  mocks.transact.mockImplementation(async () => receipt);
+  const original = mocks.read.getMockImplementation()!;
+  mocks.read.mockImplementation(async (args) => {
+    if (args.functionName === "entry" && args.blockNumber === 9n)
+      throw new Error("historical state is not available");
+    return original(args);
+  });
   await expect(run()).rejects.toThrow("still updating");
 });
 it("approves a request by its creator and operation ID", async () => {
@@ -215,6 +253,7 @@ it("approves a request by its creator and operation ID", async () => {
   };
   mocks.transact.mockImplementation(async () => {
     entry!.state = State.Paid;
+    return receipt;
   });
   await run({
     ...intent,
@@ -243,6 +282,7 @@ it("declines without a permit or a balance check", async () => {
   };
   mocks.transact.mockImplementation(async () => {
     entry!.state = State.Declined;
+    return receipt;
   });
   await run({
     ...intent,

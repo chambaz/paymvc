@@ -100,6 +100,30 @@ contract Handler {
         }
     }
 
+    /// @dev An attacker who is not the intended payer tries to resolve an entry, and its
+    /// creator tries to reuse its operation ID. Every attempt must fail.
+    function attack(uint256 index, uint256 who) external {
+        if (made.length == 0) return;
+        Made storage target = made[index % made.length];
+        PayMVC.Entry memory entry = app.entry(target.from, target.operation);
+        (uint256 key, address attacker) = actor(who);
+        if (attacker != entry.to) {
+            (uint8 v, bytes32 r, bytes32 s) = permit(key, entry.amount);
+            vm.prank(attacker);
+            try app.approve(target.from, target.operation, type(uint256).max, v, r, s) {
+                revert("a stranger approved");
+            } catch {}
+            vm.prank(attacker);
+            try app.decline(target.from, target.operation) {
+                revert("a stranger declined");
+            } catch {}
+        }
+        vm.prank(target.from);
+        try app.request(entry.to, 1, target.operation) {
+            revert("an operation ID was reused");
+        } catch {}
+    }
+
     /// @dev A direct token transfer outside PayMVC.
     function transfer(uint256 from, uint256 to, uint256 amount) external {
         (, address sender) = actor(from);
@@ -193,6 +217,25 @@ contract PayMVCInvariantTest {
         for (uint256 i; i < handler.madeCount(); i++) {
             (address from, bytes32 operation, PayMVC.State state) = handler.made(i);
             require(app.entry(from, operation).state == state);
+        }
+    }
+
+    /// @dev Operation IDs increase as the handler creates entries, so each history, newest
+    /// first, lists strictly decreasing IDs that involve its account.
+    function invariant_historiesAreInCreationOrder() public view {
+        for (uint256 i; i < 4; i++) {
+            address account = handler.actors(i);
+            uint256 before = app.activityCount(account);
+            bytes32 last = bytes32(type(uint256).max);
+            while (before > 0) {
+                PayMVC.Entry[] memory page = app.activity(account, before, 50);
+                for (uint256 j; j < page.length; j++) {
+                    require(page[j].operation < last);
+                    require(page[j].from == account || page[j].to == account);
+                    last = page[j].operation;
+                }
+                before -= page.length;
+            }
         }
     }
 

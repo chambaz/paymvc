@@ -1,6 +1,5 @@
 import {
   createWalletClient,
-  http,
   keccak256,
   parseTransaction,
   type Address,
@@ -11,7 +10,8 @@ import {
   InsufficientFundsError,
   TransactionReceiptNotFoundError,
 } from "viem";
-import { chainFor, publicClient, type Deployment } from "./config";
+import { chainFor, publicClient, transport, type Deployment } from "./config";
+import { networkFor } from "../networks";
 import { accountFor, type Session } from "./session";
 
 export class UnknownOutcome extends Error {
@@ -26,12 +26,15 @@ export class RevertedTransaction extends Error {
     super("The transaction failed on-chain. No payment was completed.");
   }
 }
-/** Another transaction used this one's nonce, so it can never be mined. */
+/**
+ * The nonce is used at a finalized block and no version of this transaction has a
+ * receipt, so the client infers that another transaction took its place.
+ */
 export class ReplacedTransaction extends RevertedTransaction {
   constructor() {
     super();
     this.message =
-      "Another transaction from this wallet took this one's place. No payment was completed.";
+      "This transaction was not mined: another transaction from this wallet used its place. Retry to check the request again.";
   }
 }
 export class BroadcastUnavailable extends Error {
@@ -81,7 +84,7 @@ export async function transact(
   const wallet = createWalletClient({
     account: accountFor(session),
     chain: chainFor(config),
-    transport: http(config.rpcUrl),
+    transport: transport(config),
   });
   let record: Record | undefined = session.journal[label];
   const retry = Boolean(record);
@@ -123,21 +126,27 @@ async function settle(
     }
     return null;
   };
-  // A used nonce with no receipt for any version proves that no version can be mined.
-  // Returns a version's receipt if one appears. Checks twice, because the reads can
-  // reach different RPC nodes.
+  /**
+   * When another transaction used this one's nonce, no version can be mined. Returns a
+   * version's receipt if one appears, and null while the nonce is unused. A node can miss
+   * a receipt that another node has, so replacement needs the nonce used at a finalized
+   * block and no receipt in two reads. A nonce that is used only in recent blocks leaves
+   * the outcome unknown, and the saved transaction stays.
+   */
   const replacement = async () => {
     const { nonce } = parseTransaction(record.raw);
+    const address = accountFor(session).address;
+    if ((await client.getTransactionCount({ address })) <= nonce!) return null;
     for (let check = 0; check < 2; check++) {
-      const used = await client.getTransactionCount({
-        address: accountFor(session).address,
-        blockTag: "latest",
-      });
-      if (used <= nonce!) return null;
       const receipt = await minedVersion();
       if (receipt) return receipt;
       if (check === 0) await delay(config.chainId === 31337 ? 100 : 3_000);
     }
+    const final = await client.getTransactionCount({
+      address,
+      blockTag: "finalized",
+    });
+    if (final <= nonce!) throw new UnknownOutcome(record.hash);
     return "replaced" as const;
   };
   const fail = (error: Error) => {
@@ -187,6 +196,7 @@ async function settle(
         timeout: 90_000,
       });
     }
+    receipt = await confirmed(config, receipt);
   } catch (error) {
     if (
       error instanceof BroadcastUnavailable ||
@@ -211,8 +221,34 @@ async function settle(
 }
 
 /**
- * Signs the same transaction again with higher fees when its fee cap is below the current
- * base fee, so that it can be mined. It keeps the nonce, so only one version can succeed.
+ * The receipt once its block reaches the network's confirmation tag. On Monad, `latest`
+ * is a proposed block, so the client waits until the `safe` (voted) block includes it,
+ * then reads the receipt again: a proposed block that was dropped has no receipt.
+ */
+async function confirmed(config: Deployment, receipt: TransactionReceipt) {
+  if (networkFor(config.chainId).confirmation === "latest") return receipt;
+  const client = publicClient(config);
+  let current = receipt;
+  for (let wait = 0; wait < 60; wait++) {
+    const safe = await client.getBlock({ blockTag: "safe" });
+    if (safe.number >= current.blockNumber) {
+      // A dropped proposal can put the transaction in a later block, so the receipt
+      // counts only once the safe block reaches the block that it names now.
+      const again = await client.getTransactionReceipt({
+        hash: receipt.transactionHash,
+      });
+      if (safe.number >= again.blockNumber) return again;
+      current = again;
+    }
+    await delay(networkFor(config.chainId).pollingInterval);
+  }
+  throw new UnknownOutcome(receipt.transactionHash);
+}
+
+/**
+ * Signs the same transaction again with higher fees when it cannot be mined soon: its fee
+ * cap is below the current base fee, or its priority fee is below the current estimate.
+ * It keeps the nonce, so only one version can succeed.
  */
 async function repriced(
   config: Deployment,
@@ -221,11 +257,25 @@ async function repriced(
   persist: () => void,
 ) {
   const saved = parseTransaction(record.raw);
-  if (saved.maxFeePerGas === undefined) return record;
-  const block = await publicClient(config).getBlock({ blockTag: "latest" });
-  if (!block.baseFeePerGas || saved.maxFeePerGas >= block.baseFeePerGas)
+  const { maxFeePerGas, maxPriorityFeePerGas } = saved;
+  if (
+    saved.type !== "eip1559" ||
+    maxFeePerGas === undefined ||
+    maxPriorityFeePerGas === undefined
+  )
     return record;
-  const fees = await publicClient(config).estimateFeesPerGas();
+  const [block, fees] = await Promise.all([
+    publicClient(config).getBlock({ blockTag: "latest" }),
+    publicClient(config).estimateFeesPerGas(),
+  ]);
+  const belowBase =
+    block.baseFeePerGas !== null &&
+    block.baseFeePerGas !== undefined &&
+    maxFeePerGas < block.baseFeePerGas;
+  // The priority fee estimate varies from call to call, so only a tip more than 10%
+  // below it counts as too low.
+  const lowTip = maxPriorityFeePerGas * 11n < fees.maxPriorityFeePerGas * 10n;
+  if (!belowBase && !lowTip) return record;
   // Nodes accept a same-nonce replacement only with both fees at least 10% higher.
   const bump = (old: bigint, next: bigint) =>
     next > (old * 11n) / 10n ? next : (old * 11n) / 10n + 1n;
@@ -237,11 +287,8 @@ async function repriced(
     value: saved.value,
     nonce: saved.nonce!,
     gas: saved.gas!,
-    maxFeePerGas: bump(saved.maxFeePerGas, fees.maxFeePerGas),
-    maxPriorityFeePerGas: bump(
-      saved.maxPriorityFeePerGas ?? 0n,
-      fees.maxPriorityFeePerGas,
-    ),
+    maxFeePerGas: bump(maxFeePerGas, fees.maxFeePerGas),
+    maxPriorityFeePerGas: bump(maxPriorityFeePerGas, fees.maxPriorityFeePerGas),
   });
   record.earlier = [record.hash, ...(record.earlier ?? [])];
   record.raw = raw;

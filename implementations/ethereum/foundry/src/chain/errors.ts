@@ -21,6 +21,10 @@ const contractErrors: Record<string, string> = {
   NotPending: "This request has already been resolved. Refresh its status.",
   ERC20InsufficientBalance:
     "Not enough demo credits. No payment was completed.",
+  // PayMVC ignores a permit that fails, so a stale or invalid signature reaches the
+  // token as a missing allowance.
+  ERC20InsufficientAllowance:
+    "The payment signature is out of date. Nothing was paid. Retry to sign it again.",
 };
 
 /** The name of the contract error in a revert, if the RPC returned its data. */

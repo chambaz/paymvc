@@ -7,7 +7,7 @@ import {
   type Address,
   type Chain,
 } from "viem";
-import { evmChain } from "../networks";
+import { evmChain, networkFor } from "../networks";
 
 const schema = z.object({
   chainId: z.union([
@@ -39,15 +39,19 @@ export function chainFor(config: Deployment): Chain {
 export function formatNative(config: Deployment, amount: bigint) {
   return formatUnits(amount, chainFor(config).nativeCurrency.decimals);
 }
+/** The RPC transport for reads and broadcasts: bounded retries and a timeout. */
+export function transport(config: Deployment) {
+  return http(config.rpcUrl, {
+    retryCount: 3,
+    retryDelay: 500,
+    timeout: 15_000,
+  });
+}
 function makePublicClient(config: Deployment) {
   return createPublicClient({
     chain: chainFor(config),
-    transport: http(config.rpcUrl, {
-      retryCount: 3,
-      retryDelay: 500,
-      timeout: 15_000,
-    }),
-    pollingInterval: config.chainId === 31337 ? 100 : 4_000,
+    transport: transport(config),
+    pollingInterval: networkFor(config.chainId).pollingInterval,
   });
 }
 // Share receipt/block polling across reads and writes.

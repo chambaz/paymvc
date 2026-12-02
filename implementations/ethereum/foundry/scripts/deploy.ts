@@ -19,6 +19,7 @@ import {
 } from "./network";
 import { paymvcAbi } from "../src/chain/generated/paymvcAbi";
 import { keystore } from "./keystore";
+import { verifySource } from "./verify";
 
 // Foundry deploys: `forge script script/Deploy.s.sol --broadcast`. This file only selects the key,
 // runs that command, and writes the verified public deployment record from its broadcast output.
@@ -199,3 +200,8 @@ await writeFile(path, JSON.stringify(record, null, 2) + "\n");
 console.log(
   JSON.stringify({ ...record, transactionHash: deployment.hash }, null, 2),
 );
+// The record is already written, so a verifier outage does not undo the deployment.
+if (!local && !verifySource(networkId, record))
+  console.warn(
+    `Source verification failed. Run npm run verify -- --network ${networkId} to try again.`,
+  );

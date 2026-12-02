@@ -10,6 +10,7 @@ import {
   parseSignature,
   type Address,
   type Hex,
+  type TransactionReceipt,
 } from "viem";
 import {
   chainFor,
@@ -102,11 +103,15 @@ export async function verifyDeployment(config: Deployment) {
   verified.add(key);
 }
 
-/** Reads the entry `(from, operation)`. Returns undefined when the contract reverts with NotFound. */
+/**
+ * Reads the entry `(from, operation)`, at `blockNumber` when given. Returns undefined when
+ * the contract reverts with NotFound.
+ */
 export async function readEntry(
   config: Deployment,
   from: Address,
   operation: Hex,
+  blockNumber?: bigint,
 ) {
   try {
     return await publicClient(config).readContract({
@@ -114,6 +119,7 @@ export async function readEntry(
       abi: paymvcAbi,
       functionName: "entry",
       args: [from, operation],
+      blockNumber,
     });
   } catch (error) {
     const notFound =
@@ -126,6 +132,26 @@ export async function readEntry(
     if (notFound) return undefined;
     throw error;
   }
+}
+
+/**
+ * The effect of a mined transaction. PayMVC effects are never undone, so a read at the
+ * latest block that shows the effect is valid. Otherwise the read runs at the receipt's
+ * block, so a lagging node cannot hide the result. A node that cannot serve that block,
+ * because it has not reached it or no longer keeps its state, leaves the result pending.
+ */
+async function effectAfter<T, Visible extends T>(
+  receipt: TransactionReceipt,
+  read: (blockNumber?: bigint) => Promise<T>,
+  visible: (value: T) => value is Visible,
+): Promise<Visible> {
+  const latest = await read().catch(() => undefined);
+  if (latest !== undefined && visible(latest)) return latest;
+  const value = await read(receipt.blockNumber).catch(() => {
+    throw new ResultPending();
+  });
+  if (!visible(value)) throw new ResultPending();
+  return value;
 }
 
 export function payments(
@@ -217,7 +243,7 @@ export function payments(
       let entry = await readEntry(config, owner, operation);
       if (!entry) {
         if (intent.action === "send") await checkBalance(amount, operation);
-        await tx(operation, async () =>
+        const receipt = await tx(operation, async () =>
           intent.action === "send"
             ? encodeFunctionData({
                 abi: paymvcAbi,
@@ -230,8 +256,11 @@ export function payments(
                 args: [recipient, amount, operation],
               }),
         );
-        entry = await readEntry(config, owner, operation);
-        if (!entry) throw new ResultPending();
+        entry = await effectAfter(
+          receipt,
+          (block) => readEntry(config, owner, operation, block),
+          (found) => found !== undefined,
+        );
       } else if (session.journal[operation]) await tx(operation, () => "0x");
       if (
         entry.to.toLowerCase() !== recipient.toLowerCase() ||
@@ -263,7 +292,7 @@ export function payments(
       }
       if (intent.action === "approve")
         await checkBalance(amount, intent.operation);
-      await tx(intent.operation, async () =>
+      const receipt = await tx(intent.operation, async () =>
         intent.action === "approve"
           ? encodeFunctionData({
               abi: paymvcAbi,
@@ -276,18 +305,23 @@ export function payments(
               args: [from, operation],
             }),
       );
-      if ((await readEntry(config, from, operation))?.state !== expected)
-        throw new ResultPending();
+      await effectAfter(
+        receipt,
+        (block) => readEntry(config, from, operation, block),
+        (found): found is NonNullable<typeof found> =>
+          found?.state === expected,
+      );
     }
   }
   async function setup() {
     await verifyDeployment(config);
-    const read = () =>
+    const read = (blockNumber?: bigint) =>
       client.readContract({
         address: config.address,
         abi: paymvcAbi,
         functionName: "registered",
         args: [owner],
+        blockNumber,
       });
     if (session.journal.register || !(await read())) {
       progress("Checking testnet funding");
@@ -295,11 +329,15 @@ export function payments(
       if (!session.journal.register && balance < required)
         throw new FundingRequired(config, owner, required);
       progress("Registering your wallet");
-      await tx("register", () =>
+      const receipt = await tx("register", () =>
         encodeFunctionData({ abi: paymvcAbi, functionName: "register" }),
       );
+      await effectAfter(
+        receipt,
+        read,
+        (registered): registered is true => registered,
+      );
     }
-    if (!(await read())) throw new ResultPending();
     // Membership, directory insertion and allocation are one atomic contract operation.
     session.ready = true;
     persist();
