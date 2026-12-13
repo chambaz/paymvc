@@ -34,12 +34,7 @@ const sessionSchema = z.object({
 });
 export type Session = z.infer<typeof sessionSchema>;
 export type Intent = z.infer<typeof intentSchema>;
-export function parseAmount(input: string) {
-  if (!/^[1-9]\d{0,6}$/.test(input) || BigInt(input) > 1_000_000n) {
-    throw new Error("Enter a whole amount from 1 to 1,000,000.");
-  }
-  return BigInt(input);
-}
+export { parseAmount } from "@paymvc/frontend/amount";
 export function newSession(config: Deployment): Session {
   return {
     version: 2,
