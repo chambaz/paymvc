@@ -1,30 +1,36 @@
 import { useState } from "react";
-import { isAddress } from "@solana/kit";
-import { formatNative, type Deployment } from "./chain/config";
-import { Kind, State } from "./chain/generated";
-import { accountFor, operationId, parseAmount } from "./chain/session";
+import { formatNative, type Deployment } from "@chain/config";
+import { accountFor, operationId, parseAmount } from "@chain/session";
+import {
+  networkDetails,
+  recipientAddress,
+  sameAddress,
+  requestState,
+  creationId,
+} from "@chain/browser";
 import { useDemo } from "./hooks/use-demo";
 import { PaymentsView, type Row } from "./components/payments-view";
 
 export function App({ config }: { config: Deployment }) {
   const demo = useDemo(config);
+
   const [validation, setValidation] = useState("");
   const session = demo.session;
   const visitor = session ? accountFor(session).address : "";
-  const journal = session?.journal ?? {};
-  const records = Object.values(journal);
+  const network = networkDetails(config, visitor);
   const contacts = demo.contactAddresses.map((address) => ({ address }));
   const rows: Row[] = (demo.dashboard.data?.entries ?? []).map((entry) => {
-    const isFromVisitor = entry.from === visitor;
+    const isFromVisitor = sameAddress(entry.from, visitor);
     const counterparty = isFromVisitor ? entry.to : entry.from;
-    const request = entry.kind === Kind.Request;
+    const state = requestState(entry);
+    const request = state !== null;
     return {
-      id: entry.id.toString(),
+      id: entry.id,
       address: counterparty,
       amount: entry.amount.toString(),
       request,
       incoming: request ? isFromVisitor : !isFromVisitor,
-      state: request ? State[entry.state] : "Confirmed",
+      state: state ?? "Confirmed",
     };
   });
   if (!demo.loaded)
@@ -35,9 +41,9 @@ export function App({ config }: { config: Deployment }) {
     );
   return (
     <PaymentsView
-      network={config.network === "localnet" ? "Local validator" : "Devnet"}
-      implementation="solana-pinocchio"
-      nativeSymbol="SOL"
+      network={network.label}
+      implementation={network.id}
+      nativeSymbol={network.symbol}
       ready={session?.ready ?? false}
       started={Boolean(session)}
       resetAvailable={demo.corrupt}
@@ -57,19 +63,19 @@ export function App({ config }: { config: Deployment }) {
       error={validation || demo.error}
       stale={demo.dashboard.isError}
       pending={Boolean(session?.intent)}
+      unknown={demo.unknown}
+      dismissible={demo.dismissible}
+      saved={demo.saved}
       pendingRequestId={
         session?.intent &&
         ["approve", "decline"].includes(session.intent.action)
           ? session.intent.id
           : undefined
       }
-      unknown={demo.unknown}
-      dismissible={demo.dismissible}
-      saved={demo.saved}
       hasMore={Boolean(
         demo.dashboard.data && BigInt(rows.length) < demo.dashboard.data.count,
       )}
-      faucetUrl={config.faucetUrl}
+      faucetUrl={network.faucetUrl}
       fundingAmount={
         demo.funding.data
           ? formatNative(config, demo.funding.data.required)
@@ -79,25 +85,27 @@ export function App({ config }: { config: Deployment }) {
         demo.funding.data &&
         demo.funding.data.balance >= demo.funding.data.required,
       )}
-      setupStarted={!session?.ready && records.length > 0}
+      setupStarted={
+        !session?.ready && Object.keys(session?.journal ?? {}).length > 0
+      }
       onStart={() => {
         setValidation("");
         return demo.start();
       }}
-      onSubmit={async (action, recipient, input) => {
+      onSubmit={async (action, address, input) => {
         setValidation("");
         try {
           const amount = parseAmount(input);
-          if (!isAddress(recipient))
-            throw new Error("Enter a valid Solana address.");
-          if (recipient === visitor)
+          const recipient = recipientAddress(address);
+          if (sameAddress(recipient, visitor))
             throw new Error("Choose someone other than yourself.");
+          const operation = operationId();
           return await demo.act({
             action,
             recipient,
             amount: amount.toString(),
-            id: "0",
-            operation: operationId(),
+            id: creationId(visitor, operation),
+            operation,
           });
         } catch (error) {
           setValidation(
@@ -109,10 +117,10 @@ export function App({ config }: { config: Deployment }) {
       onResolve={(id, action) => {
         setValidation("");
         const entry = demo.dashboard.data?.entries.find(
-          (entry) => entry.id.toString() === id,
+          (entry) => entry.id === id,
         );
         if (!entry || !session) return;
-        if (entry.to !== visitor) return;
+        if (!sameAddress(entry.to, visitor)) return;
         void demo.act({
           action,
           recipient: entry.from,
@@ -121,9 +129,7 @@ export function App({ config }: { config: Deployment }) {
           operation: operationId(),
         });
       }}
-      onRetry={() => {
-        if (session?.intent) void demo.act(session.intent);
-      }}
+      onRetry={async () => (session?.intent ? demo.act(session.intent) : false)}
       onDismiss={demo.dismissFailed}
       onReset={() => {
         setValidation("");

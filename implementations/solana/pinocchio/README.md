@@ -42,7 +42,7 @@ The program is in `programs/paymvc/`:
 - `src/chain/session.ts`: one Ed25519 seed, deployment-bound storage, intent validation, exact amounts.
 - `src/chain/transactions.ts`: native Kit transaction construction and signing, saved signed bytes, signature reconciliation, and expiry checks.
 - `src/chain/payments.ts`: explicit program accounts, registration, directory, payments, token balances, and activity reads.
-- `src/app.tsx`: maps chain data to the shared view.
+- `../../../frontend/src/app.tsx`: maps chain data to the shared view.
 
 ### Program interface
 

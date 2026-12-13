@@ -4,7 +4,7 @@
   "framework": "Anchor",
   "specVersion": "1.0.0-draft.2",
   "status": "preview",
-  "frontend": "src",
+  "frontend": "../../../frontend",
   "commands": {
     "install": "npm --prefix ../../.. ci",
     "dev": "npm run dev",

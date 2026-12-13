@@ -4,9 +4,9 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { deploymentKey, type Deployment } from "../chain/config";
-import { readableError } from "../chain/errors";
-import { recheckOnce } from "../chain/recovery";
+import { deploymentKey, type Deployment } from "@chain/config";
+import { readableError } from "@chain/errors";
+import { recheckOnce } from "../lib/recovery";
 import {
   accountFor,
   loadSession,
@@ -14,18 +14,18 @@ import {
   saveSession,
   type Intent,
   type Session,
-} from "../chain/session";
+} from "@chain/session";
 import {
   payments,
   readDashboard,
   readContacts,
   fundingBudget,
-} from "../chain/payments";
+} from "@chain/payments";
 import {
   UnknownOutcome,
   ResultPending,
   BroadcastUnavailable,
-} from "../chain/transactions";
+} from "@chain/transactions";
 
 export function useDemo(config: Deployment) {
   const [session, setSession] = useState<Session | null>(null);

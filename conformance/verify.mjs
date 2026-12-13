@@ -8,7 +8,12 @@ import { caseIds, checkContractTests } from "./contract-tests.mjs";
 // implementation folder to check that folder, or from the repository root to
 // check every implementation.
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
-const reference = join(root, "implementations/ethereum/foundry");
+const migrated = new Set([
+  "implementations/solana/anchor",
+  "implementations/solana/pinocchio",
+]);
+const reference = join(root, "frontend");
+const legacy = join(root, "implementations/thruput/rust");
 
 // Local copies of the test contract. They keep a copied folder runnable.
 const snapshots = [
@@ -40,8 +45,6 @@ const components = async (folder) =>
 // Presentation and policy code that every implementation shares unchanged.
 const shared = [
   "src/hooks/use-demo.ts",
-  "src/chain/recovery.ts",
-  "scripts/validate-manifest.ts",
   "src/lib/utils.ts",
   "src/lib/zod-config.ts",
   "src/styles.css",
@@ -231,17 +234,36 @@ for (const folder of await implementations()) {
           await read(join(folder, "evidence", file)),
         ),
       );
-  if (folder === reference) continue;
+  for (const file of ["src/chain/recovery.ts", "scripts/validate-manifest.ts"])
+    if (!(await sameBytes(join(folder, file), join(legacy, file))))
+      failures.push(`${name}/${file} differs`);
+  if (migrated.has(name)) {
+    if (!(await read(join(folder, "src/chain/browser.ts"))))
+      failures.push(`${name}: missing browser functions`);
+    for (const file of [...shared, "src/app.tsx", "src/main.tsx"])
+      if ((await read(join(folder, file))) !== undefined)
+        failures.push(`${name}: stale ${file}`);
+    continue;
+  }
   for (const file of shared)
     if (
-      !(await sameBytes(join(folder, file), join(reference, file)).catch(
-        () => false,
-      ))
+      !(await sameBytes(
+        join(folder, file),
+        join(
+          [
+            "src/components/payments-view.tsx",
+            "src/hooks/use-demo.ts",
+          ].includes(file)
+            ? legacy
+            : reference,
+          file,
+        ),
+      ).catch(() => false))
     )
-      failures.push(`${name}/${file} differs from the Ethereum implementation`);
+      failures.push(`${name}/${file} differs from the shared application`);
   for (const file of await components(folder))
     if (!shared.includes(file))
-      failures.push(`${name}/${file} is not in the Ethereum implementation`);
+      failures.push(`${name}/${file} is not in the shared application`);
 }
 if (!history)
   failures.push(

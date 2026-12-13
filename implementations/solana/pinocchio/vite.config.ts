@@ -1,29 +1,10 @@
+import { frontend } from "../../../frontend/vite.ts";
 import { defineConfig } from "vite";
-import react from "@vitejs/plugin-react";
-import tailwindcss from "@tailwindcss/vite";
-import { fileURLToPath, URL } from "node:url";
-
 export default defineConfig(({ mode }) => ({
+  ...frontend(import.meta.dirname),
   define: {
     "process.env": JSON.stringify({
       NODE_ENV: mode === "production" ? "production" : "development",
     }),
-  },
-  plugins: [react(), tailwindcss()],
-  resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
-  server: {
-    port: 5191,
-    strictPort: true,
-    watch: { ignored: ["**/.local/**", "**/target/**"] },
-    fs: {
-      deny: [
-        ".env",
-        ".env.*",
-        "*.{crt,pem}",
-        "**/.git/**",
-        "**/.local/**",
-        "**/target/**",
-      ],
-    },
   },
 }));
