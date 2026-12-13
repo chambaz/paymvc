@@ -1,3 +1,4 @@
+import type { Operation } from "../lib/operation";
 import { RefreshCwIcon } from "lucide-react";
 import { Button } from "./ui/button";
 import { Alert, AlertDescription, AlertTitle } from "./ui/alert";
@@ -7,12 +8,8 @@ export interface FeedbackProps {
   message: string;
   busy: boolean;
   error: string;
-  pending: boolean;
-  unknown: boolean;
-  /** The operation has no unconfirmed transaction, so it may be dismissed. */
-  dismissible: boolean;
-  /** A signed transaction is saved, so a recheck checks it instead of signing a new one. */
-  saved: boolean;
+  operation: Operation;
+  unavailable?: boolean;
   stale?: boolean;
   readOnly?: boolean;
   /** Show the stale and read-only notices here. One place on the page shows them. */
@@ -23,18 +20,19 @@ export interface FeedbackProps {
 
 /** Progress, notices, errors, and the recovery actions for one place in the view. */
 export function Feedback(props: FeedbackProps) {
-  // After a reload, an unresolved operation has no error text yet.
+  const { operation } = props;
+  const pending = operation !== "idle" && operation !== "running";
   const problem =
     props.error ||
-    (props.pending && !props.busy
-      ? props.unknown
-        ? "Recheck the result of your last operation before starting another. It will not be sent twice."
-        : props.readOnly
-          ? "Resolve the last operation in the tab that owns this demo."
-          : props.saved
+    (!pending
+      ? ""
+      : props.readOnly
+        ? "Resolve the last operation in the tab that owns this demo."
+        : operation === "verify"
+          ? "The transaction was confirmed. Recheck its effect before continuing."
+          : operation === "recheck"
             ? "Recheck your saved operation to continue."
-            : "Your last operation failed. Retry it, or dismiss it to continue."
-      : "");
+            : "Your last operation failed. Retry it, or dismiss it to continue.");
   const notices = props.notices ?? true;
   const stale = notices && props.stale;
   const readOnlyNotice = notices && props.readOnly;
@@ -68,9 +66,14 @@ export function Feedback(props: FeedbackProps) {
         >
           {stale ? (
             <Alert role="none">
-              <AlertTitle>Balance may be out of date</AlertTitle>
+              <AlertTitle>
+                {props.unavailable
+                  ? "Balance unavailable"
+                  : "Balance may be out of date"}
+              </AlertTitle>
               <AlertDescription>
-                The latest read failed. Your previous balance is retained.
+                The latest read failed.{" "}
+                {!props.unavailable && "Your previous balance is retained."}
                 Refresh to check again.
               </AlertDescription>
             </Alert>
@@ -86,25 +89,35 @@ export function Feedback(props: FeedbackProps) {
           ) : null}
         </div>
       ) : null}
-      {problem ? (
+      {problem && !notices && !pending ? (
+        <p role="alert" className="text-base text-destructive sm:text-sm">
+          {problem}
+        </p>
+      ) : problem ? (
         <Alert variant="destructive">
           <AlertTitle>
-            {props.unknown ? "Outcome unknown" : "A step needs attention"}
+            {operation === "recheck"
+              ? "Outcome unknown"
+              : operation === "verify"
+                ? "Verification needed"
+                : "A step needs attention"}
           </AlertTitle>
           <AlertDescription>{problem}</AlertDescription>
         </Alert>
       ) : null}
-      {props.pending && !props.busy ? (
+      {pending && !props.busy ? (
         <div className="flex flex-wrap gap-3">
           <Button
+            type="button"
             variant="secondary"
             disabled={props.readOnly}
             onClick={props.onRetry}
           >
-            {props.saved ? "Recheck original operation" : "Retry"}
+            {operation !== "failed" ? "Recheck original operation" : "Retry"}
           </Button>
-          {!props.unknown && props.dismissible ? (
+          {operation === "failed" ? (
             <Button
+              type="button"
               variant="ghost"
               disabled={props.readOnly}
               onClick={props.onDismiss}

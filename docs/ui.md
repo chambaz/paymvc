@@ -1,6 +1,6 @@
 # User interface
 
-Every implementation shows the same interface. The view code is shared: copy `src/components/` from an existing implementation without changes. This page describes what the interface shows and why, so that you can check your implementation and review changes.
+Every implementation shows the same interface. Edit the shared view in `frontend/src/components/`. This page describes what the interface shows and why, so that you can check your implementation and review changes.
 
 ![Dashboard, desktop](../implementations/ethereum/foundry/tests/visual/reference.spec.ts-snapshots/v2-dashboard-desktop-linux.png)
 
@@ -44,7 +44,7 @@ Show short, named progress messages during setup. Native preparation steps (for 
 - The address uses the surrounding font, with an underline on hover. Selecting it opens the payment dialog with the full address filled in.
 - A status badge is right-aligned on the same row: **Pending**, **Paid**, or **Declined** for requests, and **Completed** for transfers.
 - A request keeps its position when its state changes.
-- Show 50 rows, then **Load more**.
+- Show 50 rows, then **Load more**. If the first read fails, show **Balance unavailable**. After a successful read, retain the previous balance and rows on errors.
 
 ### Pending requests
 

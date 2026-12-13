@@ -1,4 +1,4 @@
-import { RefreshCwIcon } from "lucide-react";
+import { Feedback, type FeedbackProps } from "./feedback";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { Field, FieldGroup, FieldLabel } from "./ui/field";
@@ -23,8 +23,7 @@ export function PaymentDialog(props: {
   amount: string;
   busy: boolean;
   disabled: boolean;
-  message: string;
-  error: string;
+  feedback: FeedbackProps;
   onMode: (mode: PaymentMode | null) => void;
   onRecipient: (value: string) => void;
   onAmount: (value: string) => void;
@@ -102,31 +101,18 @@ export function PaymentDialog(props: {
                 required
               />
             </Field>
-            {props.error ? (
-              <p role="alert" className="text-base text-destructive sm:text-sm">
-                {props.error}
-              </p>
-            ) : null}
-            {/* Always mounted, so that screen readers announce each step. */}
-            <p
-              role="status"
-              className={
-                props.busy
-                  ? "text-base text-muted-foreground sm:text-sm"
-                  : "sr-only"
+            <Feedback
+              {...props.feedback}
+              notices={false}
+              message={
+                props.feedback.message ||
+                (props.busy
+                  ? send
+                    ? "Sending your credits…"
+                    : "Creating your request…"
+                  : "")
               }
-            >
-              {props.busy ? (
-                <>
-                  <RefreshCwIcon
-                    aria-hidden="true"
-                    className="mr-2 inline size-4 motion-safe:animate-spin"
-                  />
-                  {props.message ||
-                    (send ? "Sending your credits…" : "Creating your request…")}
-                </>
-              ) : null}
-            </p>
+            />
             <Button type="submit" disabled={props.disabled}>
               {send ? "Send credits" : "Create request"}
             </Button>

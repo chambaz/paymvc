@@ -62,10 +62,7 @@ export function App({ config }: { config: Deployment }) {
       message={demo.message}
       error={validation || demo.error}
       stale={demo.dashboard.isError}
-      pending={Boolean(session?.intent)}
-      unknown={demo.unknown}
-      dismissible={demo.dismissible}
-      saved={demo.saved}
+      operation={demo.operation}
       pendingRequestId={
         session?.intent &&
         ["approve", "decline"].includes(session.intent.action)
