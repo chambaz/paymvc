@@ -38,7 +38,7 @@ Chain code is in `src/chain/`:
 - `generated/specs.ts` holds the contract specs that `npm run contracts:build` reads from the WASM. The client encodes every argument and decodes every result with them (`contract.Spec`), so the app always matches the contract types. Do not edit it; `npm run check` fails if it is out of date.
 - `errors.ts` names the contract error in a failed simulation, for example `Error(Contract, #2)` becomes "Choose a different, registered PayMVC account."
 
-`src/hooks/use-demo.ts` handles the browser lifecycle. `scripts/deploy.ts` runs the Stellar CLI deployment.
+`../../../frontend/src/hooks/use-demo.ts` handles the browser lifecycle. `scripts/deploy.ts` runs the Stellar CLI deployment.
 
 ### Contract interface
 
