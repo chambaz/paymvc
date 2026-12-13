@@ -71,9 +71,7 @@ export function useDemo(config: Deployment) {
         setSession(saved);
         setCorrupt(false);
         setUnknown(
-          Boolean(
-            saved?.intent && hasUnconfirmed(saved, saved.intent.operation),
-          ),
+          Boolean(saved?.intent && hasRecords(saved, saved.intent.operation)),
         );
       } catch (error) {
         setError(readableError(error));
@@ -245,9 +243,8 @@ export function useDemo(config: Deployment) {
     const saved = current.current;
     if (!saved?.intent || running.current || !writer) return;
     const { operation } = saved.intent;
-    // Only unbroadcast or definitively reverted operations may be dismissed.
-    if (hasUnconfirmed(saved, operation)) return;
-    forget(saved, operation);
+    // Even a successful receipt still needs application-effect verification.
+    if (hasRecords(saved, operation)) return;
     saved.intent = null;
     persistFor(saved)();
     setError("");
@@ -277,9 +274,7 @@ export function useDemo(config: Deployment) {
   return {
     session,
     loaded,
-    // A saved, unconfirmed transaction may still land, so the operation cannot be
-    // dismissed. Without saved transactions, a retry prepares a new attempt.
-    dismissible: Boolean(operation && !hasUnconfirmed(session!, operation)),
+    dismissible: Boolean(operation && !hasRecords(session!, operation)),
     saved: Boolean(operation && hasRecords(session!, operation)),
     corrupt,
     writer,
@@ -324,12 +319,6 @@ function unresolved(error: unknown) {
 function hasRecords(session: Session, operation: string) {
   return Object.keys(session.journal).some((label) =>
     label.startsWith(operation),
-  );
-}
-
-function hasUnconfirmed(session: Session, operation: string) {
-  return Object.entries(session.journal).some(
-    ([label, record]) => label.startsWith(operation) && !record.confirmed,
   );
 }
 

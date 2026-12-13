@@ -28,11 +28,11 @@ export function Feedback(props: FeedbackProps) {
     props.error ||
     (props.pending && !props.busy
       ? props.unknown
-        ? "The network has not confirmed your last operation. Recheck it before you start another. It will not be sent twice."
+        ? "Recheck the result of your last operation before starting another. It will not be sent twice."
         : props.readOnly
-          ? "Your last operation is unresolved. Recheck or dismiss it in the tab that owns this demo."
+          ? "Resolve the last operation in the tab that owns this demo."
           : props.saved
-            ? "Your last operation is unresolved. Recheck it, or dismiss it to continue."
+            ? "Recheck your saved operation to continue."
             : "Your last operation failed. Retry it, or dismiss it to continue."
       : "");
   const notices = props.notices ?? true;
