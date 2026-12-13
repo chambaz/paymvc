@@ -84,7 +84,7 @@ The two 1 KB activity accounts in `send` and `request` are boxed, so the instruc
 - **Address lookup tables.** A `send` that creates the receiver's token account uses 16 accounts, well inside the transaction size limit.
 - **Durable nonces.** They remove blockhash expiry, which the recovery proof relies on. Proving that a nonce transaction cannot land would need an extra nonce advance.
 - **Zero-copy accounts.** They would save some compute on the 1 KB pages, at the cost of readability.
-- **Pinocchio.** A framework-free program uses far fewer compute units. It belongs in its own implementation, not in this Anchor reference.
+- **Pinocchio.** A framework-free program uses far fewer compute units. [Solana / Pinocchio](../pinocchio/README.md) is the same app without a framework.
 
 ## 3. Token model
 
@@ -145,7 +145,7 @@ solana program deploy target/deploy/paymvc.so --program-id .local/paymvc-program
 - Builds use the declared program ID without its private key. The deployment needs the matching key in `.local/paymvc-program.json`.
 - For a new program, generate a key with `solana-keygen new --outfile .local/paymvc-program.json`. Put its address in `declare_id!` and `Anchor.toml`, then rebuild. A new program ID gives every browser a new session.
 - `--final` removes the upgrade authority. The program can never change, and the browser refuses a program that still has an authority. Local validators load the program the same way.
-- The deploy script uses `.local/deployer.json` and the buffer key `.local/paymvc-buffer.json`. It prints the deployer address and balance. Rent is (bytes + 128) × 6,960 lamports per account. For the current 295 KB program, the buffer and the program data need about 2.1 SOL each, so the deployer needs about 4.2 SOL plus fees. The buffer rent returns after deployment.
+- The deploy script uses `.local/deployer.json` and the buffer key `.local/paymvc-buffer.json`. It prints the deployer address and balance. Rent is (bytes + 128) × the network's rate per byte, which `solana rent` shows: 2,575 lamports on Devnet at the time of writing. For the 312 KB program, the buffer and the program data need about 0.82 SOL each, so the deployer needs about 1.7 SOL plus fees. The buffer rent returns after deployment.
 - If an upload stops, rerun. The CLI resumes into the same buffer. If the program is already deployed, a rerun skips the upload and continues with initialization.
 - The CLI reads the endpoint and the deployer key path from `.local/solana-cli.yml`, mode 0600, so the endpoint never appears on a command line.
 - After the upload, the script compares `solana-verify get-program-hash` for the deployed program with `solana-verify get-executable-hash` for the local build, and stops if they differ. This check reads the public Devnet endpoint, because `solana-verify` takes the endpoint on its command line.

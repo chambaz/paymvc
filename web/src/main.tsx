@@ -49,7 +49,7 @@ const networks = [
   {
     name: "Solana",
     icon: solana,
-    url: import.meta.env.VITE_SOLANA_URL || "http://127.0.0.1:5175",
+    url: import.meta.env.VITE_SOLANA_URL || "http://127.0.0.1:5191",
   },
   {
     name: "Sui",

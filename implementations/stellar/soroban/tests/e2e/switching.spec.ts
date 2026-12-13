@@ -6,6 +6,7 @@ for (const [network, destination] of [
   ["robinhood", "http://127.0.0.1:5187/?network=robinhood"],
   ["monad", "http://127.0.0.1:5179/?network=monad"],
   ["solana-anchor", "http://127.0.0.1:5175/"],
+  ["solana-pinocchio", "http://127.0.0.1:5191/"],
   ["sui", "http://127.0.0.1:5183/"],
   ["aptos", "http://127.0.0.1:5185/"],
   ["thruput", "http://127.0.0.1:5189/"],

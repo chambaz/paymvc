@@ -24,7 +24,7 @@ If a new network uses the same execution model as an existing implementation, ad
 
 ### Names
 
-A network can have implementations in several frameworks, for example Solana with Anchor. The names depend on how many frameworks the network has:
+A network can have implementations in several frameworks, for example Solana with Anchor and with Pinocchio. The names depend on how many frameworks the network has:
 
 | Item               | One framework          | Two or more frameworks             |
 | ------------------ | ---------------------- | ---------------------------------- |
@@ -115,6 +115,7 @@ Use the next free ports from this table: one for `npm run dev`, and the next one
 | Aptos                 | 5185          | 5186          |
 | Robinhood             | 5187          |               |
 | Thruput               | 5189          | 5190          |
+| Solana / Pinocchio    | 5191          | 5192          |
 | EVM network tests     |               | 5198          |
 | EVM visual tests      |               | 5199          |
 
