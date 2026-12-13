@@ -161,6 +161,9 @@ async function settle(
     // Even previously confirmed entries are checked again when replaying setup after a reload.
     if (retry) {
       receipt = await minedVersion();
+      // A lagging effect read and a pruned receipt cannot disprove an
+      // earlier confirmation. Never replace or rebroadcast it on that basis.
+      if (!receipt && record.confirmed) throw new UnknownOutcome(record.hash);
       if (!receipt) {
         const found = await replacement();
         if (found === "replaced") throw fail(new ReplacedTransaction());

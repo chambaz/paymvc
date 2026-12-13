@@ -11,7 +11,14 @@ import {
 } from "viem";
 import { parseDeployment } from "../../src/chain/config";
 import { paymvcAbi } from "../../src/chain/generated/paymvcAbi";
-import { entryId, Kind, payments, State } from "../../src/chain/payments";
+import {
+  entryId,
+  Kind,
+  payments,
+  readContacts,
+  readDashboard,
+  State,
+} from "../../src/chain/payments";
 import {
   accountFor,
   newSession,
@@ -28,6 +35,10 @@ vi.mock("../../src/chain/config", async (original) => ({
   publicClient: () => ({
     getChainId: async () => 31337,
     getCode: async () => "0x1234",
+    getBlockNumber: async () => 10n,
+    getBlock: async ({ blockTag }: { blockTag: string }) => ({
+      number: blockTag === "safe" ? 9n : 10n,
+    }),
     readContract: mocks.read,
   }),
 }));
@@ -106,6 +117,33 @@ beforeEach(() => {
     throw new Error(`Unexpected read: ${functionName}`);
   });
   mocks.transact.mockResolvedValue(receipt);
+});
+it("excludes a proposed Monad payment and registration from confirmed reads", async () => {
+  const monad = { ...config, chainId: 10143 } as const;
+  mocks.read.mockImplementation(async ({ functionName, blockNumber }) => {
+    const proposed = blockNumber !== 9n;
+    if (functionName === "balanceOf") return proposed ? 93n : 100n;
+    if (functionName === "profiles") return proposed ? [intent.recipient] : [];
+    if (functionName === "activity") return [entry];
+    return proposed ? 1n : 0n;
+  });
+  expect(await readDashboard(monad, session, 50)).toMatchObject({
+    balance: 100n,
+    entries: [],
+    blockNumber: 9n,
+  });
+  expect((await readContacts(monad, session, 0n)).addresses).toEqual([]);
+});
+it("accepts a saved confirmation and matching effect without receipt history", async () => {
+  session.journal[intent.operation] = {
+    raw: "0x1234",
+    hash: keccak256("0x1234"),
+    confirmed: true,
+  };
+  await run();
+  expect(mocks.transact).not.toHaveBeenCalled();
+  entry!.amount = 8n;
+  await expect(run()).rejects.toThrow("does not match");
 });
 it("reconciles the saved transaction and verifies the existing entry", async () => {
   session.journal[intent.operation] = {

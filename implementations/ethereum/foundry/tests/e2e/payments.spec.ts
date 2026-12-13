@@ -6,6 +6,7 @@ import {
   erc20Abi,
   parseEther,
   decodeFunctionData,
+  encodeFunctionData,
   encodeErrorResult,
   parseTransaction,
   type Address,
@@ -481,6 +482,123 @@ test("delayed payment result reconciles without another broadcast", async ({
   await expect(page.getByTestId("balance")).toHaveText("93");
   await expect(page.getByTestId("activity-row")).toHaveCount(1);
 });
+
+async function delayEffect(page: Page, selector: string) {
+  let broadcasts = 0;
+  let delayed = true;
+  await page.route(config.rpcUrl, async (route) => {
+    const body = route.request().postDataJSON();
+    if (body.method === "eth_sendRawTransaction") broadcasts++;
+    if (
+      delayed &&
+      broadcasts &&
+      body.method === "eth_call" &&
+      body.params[0].data.startsWith(selector)
+    ) {
+      return route.fulfill({
+        json: {
+          jsonrpc: "2.0",
+          id: body.id,
+          error: {
+            code: 3,
+            message: "execution reverted",
+            data: encodeErrorResult({ abi: paymvcAbi, errorName: "NotFound" }),
+          },
+        },
+      });
+    }
+    return route.continue();
+  });
+  return {
+    release() {
+      delayed = false;
+    },
+    broadcasts: () => broadcasts,
+  };
+}
+
+test("registration verifies a saved receipt after reload", async ({ page }) => {
+  const owner = await create(page);
+  const effect = await delayEffect(
+    page,
+    encodeFunctionData({
+      abi: paymvcAbi,
+      functionName: "registered",
+      args: [owner],
+    }).slice(0, 10),
+  );
+  const startDemo = page.getByRole("button", {
+    name: "Start demo",
+    exact: true,
+  });
+  await startDemo.click();
+  await expect(page.getByText("Checking your saved setup")).toBeVisible();
+  await page.reload();
+  await expect(page.getByTestId("funding-address")).toHaveText(owner);
+  effect.release();
+  await startDemo.click();
+  await expect(page.getByTestId("balance")).toHaveText("100");
+  expect(effect.broadcasts()).toBe(1);
+});
+
+for (const action of ["send", "approve"]) {
+  test(`reload after a ${action} receipt still requires verification, not dismissal`, async ({
+    page,
+  }) => {
+    const owner = await start(page);
+    const recipient = await registeredContact();
+    if (action === "approve") {
+      const requester = newSession(config);
+      await fund(accountFor(requester).address);
+      const app = payments(
+        config,
+        requester,
+        () => {},
+        () => {},
+      );
+      await app.setup();
+      await app.execute({
+        action: "request",
+        recipient: owner,
+        amount: "7",
+        id: "",
+        operation: operationId(),
+      });
+      await refresh(page);
+    }
+    const effect = await delayEffect(
+      page,
+      encodeFunctionData({
+        abi: paymvcAbi,
+        functionName: "entry",
+        args: [recipient, operationId()],
+      }).slice(0, 10),
+    );
+    if (action === "approve") {
+      await page.getByRole("button", { name: "Approve", exact: true }).click();
+    } else {
+      await page.getByRole("button", { name: "Send", exact: true }).click();
+      await select(page, recipient);
+      await page.getByLabel("Amount", { exact: true }).fill("7");
+      await page.getByRole("button", { name: "Send credits" }).click();
+    }
+    await expect(
+      page.getByText("Checking the saved payment result"),
+    ).toBeVisible();
+    await page.reload();
+    await expect(page.getByTestId("balance")).toHaveText("93");
+    const recheck = page.getByRole("button", {
+      name: "Recheck original operation",
+    });
+    await expect(recheck).toBeEnabled();
+    await expect(page.getByText("Dismiss failed operation")).toHaveCount(0);
+    effect.release();
+    await recheck.click();
+    await expect(recheck).toHaveCount(0);
+    await expect(page.getByTestId("activity-row")).toHaveCount(1);
+    expect(effect.broadcasts()).toBe(1);
+  });
+}
 
 test("payment retry rebroadcasts the same permit-signed transaction", async ({
   page,

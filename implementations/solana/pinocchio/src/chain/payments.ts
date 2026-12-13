@@ -369,8 +369,9 @@ export function payments(
       const previous = await read();
       if (previous.exists) {
         verify(previous);
-        // Reconcile the original signature even when state already exists.
-        if (s.journal[intent.operation])
+        // A matching effect and saved confirmation survive RPC history pruning.
+        const saved = s.journal[intent.operation];
+        if (saved && !saved.confirmed)
           await transact(
             c,
             s,
@@ -498,7 +499,8 @@ export function payments(
           "This request has already been resolved. Refresh its status.",
         );
       let slot: bigint | undefined;
-      if (s.journal[intent.operation] || entry.data.state === State.Pending) {
+      const saved = s.journal[intent.operation];
+      if ((saved && !saved.confirmed) || entry.data.state === State.Pending) {
         try {
           slot = await transact(
             c,
@@ -576,7 +578,8 @@ export function payments(
       verifyOwner(c, saved);
     }
     let slot: bigint | undefined;
-    if (!saved.exists || s.journal.register)
+    const registration = s.journal.register;
+    if (!saved.exists || (registration && !registration.confirmed))
       slot = await transact(
         c,
         s,
