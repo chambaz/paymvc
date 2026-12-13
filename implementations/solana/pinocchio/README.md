@@ -1,8 +1,10 @@
 # Solana / Pinocchio
 
-A standalone address-only payments demo using Pinocchio 0.12, Solana Kit 8.6.0, and a Codama client generated from the program source. Each session controls one disposable wallet.
+An address-only payments demo using Pinocchio 0.12, Solana Kit 8.6.0, and a Codama client generated from the program source. Each session controls one disposable wallet.
 
 This is the same app as [Solana / Anchor](../anchor/README.md), with the same accounts and the same client. The program is written without a framework. Compare the two to see what Anchor does for a program, and what that costs.
+
+Follow a payment from the [shared app](../../../frontend/src/app.tsx) through [the session hook](../../../frontend/src/hooks/use-demo.ts) to [payment construction and verification](src/chain/payments.ts) and [signing and confirmation](src/chain/transactions.ts).
 
 ## 1. Run
 
@@ -196,7 +198,7 @@ cargo clippy --all-targets --all-features --locked -- -D warnings
 
 Build the program before tests. The contract tests in `programs/paymvc/tests/payments.rs` run the actual SBF program in LiteSVM. [docs/testing.md](../../../docs/testing.md#contract-tests) lists the contract cases, and `contractTests` in `implementation.json` maps each case to its tests. Case C05 is excluded, because the program has no paged read. The client reads the directory and activity accounts directly, so no instruction takes a limit. The native tests cover the mint settings, a second initialization, the checks that the program writes itself (canonical bumps, pre-funded addresses, accounts of the wrong type or owner, substituted profiles, pages, entries, mints, and token accounts, delegated token accounts, and one account passed twice), directory and activity pages under concurrent writes, a closed token account, and the compute units of each instruction. Unit tests are in `tests/unit/`. Browser tests in `tests/e2e/` use real validator transactions and independent A/B sessions. Run browser suites one at a time. Traces and videos are off to keep keys out of artifacts. Local tests do not prove public-testnet acceptance.
 
-This directory can be copied on its own. `npm run test:conformance` checks the deployment records, evidence, and the committed evidence with the repository, so it runs only inside the repository. Production code never imports sibling implementations.
+`npm run test:conformance` checks deployment records, contract test coverage and evidence. Production code never imports sibling implementations.
 
 ### Live evidence
 

@@ -2,9 +2,11 @@
 
 PayMVC on Aptos Testnet uses one disposable wallet per user. Toolchain: Aptos CLI 9.6.0 and Node 24.21.0.
 
+Follow a payment from the [shared app](../../../frontend/src/app.tsx) through [the session hook](../../../frontend/src/hooks/use-demo.ts) to [payment construction and verification](src/chain/payments.ts) and [signing and confirmation](src/chain/transactions.ts).
+
 ## 1. Run
 
-Run from this directory, including when copied outside the repository:
+Run from this directory:
 
 ```sh
 npm --prefix ../../.. ci
@@ -141,7 +143,7 @@ npm run test:e2e
 npm run test:conformance
 ```
 
-`npm test` runs the Move unit tests in `contracts/tests/` and the Vitest unit tests in `tests/unit/`. The [contract test cases](../../../docs/testing.md#contract-tests) list what the Move tests must prove, and `contractTests` in `implementation.json` maps each case to its tests. Two cases are excluded, because a test cannot forge a `&signer`: only the account itself can register (C02), and credits move only from the signer (C11). `npm run test:e2e` starts `npm run local` and runs the browser tests in `tests/e2e/` against real local transactions. Run browser suites one at a time. `npm run test:conformance` checks the deployment records, evidence, and the committed evidence with the repository, so it runs only inside the repository. CI runs these commands in `.github/workflows/aptos.yml`.
+`npm test` runs the Move unit tests in `contracts/tests/` and the Vitest unit tests in `tests/unit/`. The [contract test cases](../../../docs/testing.md#contract-tests) list what the Move tests must prove, and `contractTests` in `implementation.json` maps each case to its tests. Two cases are excluded, because a test cannot forge a `&signer`: only the account itself can register (C02), and credits move only from the signer (C11). `npm run test:e2e` starts `npm run local` and runs the browser tests in `tests/e2e/` against real local transactions. Run browser suites one at a time. `npm run test:conformance` checks deployment records, contract test coverage and evidence. CI runs these commands in `.github/workflows/aptos.yml`.
 
 Public acceptance runs against Testnet:
 

@@ -300,6 +300,49 @@ test("concurrent registrations and payments to one account all land", async () =
   for (const s of payers) expect((await readDashboard(c, s)).balance).toBe(99n);
 });
 
+test("unrelated payments through the shared App keep independent histories", async () => {
+  test.skip(live, "Additional fixtures use the local faucet.");
+  test.setTimeout(180_000);
+  const c = config();
+  const pairs = [1n, 2n].map((amount) => ({
+    payer: newSession(c),
+    recipient: newSession(c),
+    amount,
+  }));
+  const wallets = pairs.flatMap(({ payer, recipient }) => [payer, recipient]);
+  const client = (wallet: Session) =>
+    payments(
+      c,
+      wallet,
+      () => save(`.local/pair-${accountFor(wallet).address}.json`, wallet),
+      () => {},
+    );
+  for (const wallet of wallets) await fund(accountFor(wallet).address);
+  await Promise.all(wallets.map((wallet) => client(wallet).setup()));
+  await Promise.all(
+    pairs.map(({ payer, recipient, amount }) =>
+      client(payer).execute({
+        action: "send",
+        recipient: accountFor(recipient).address,
+        amount: String(amount),
+        id: "",
+        operation: operationId(),
+      }),
+    ),
+  );
+  for (const { payer, recipient, amount } of pairs) {
+    const [sent, received] = await Promise.all([
+      readDashboard(c, payer),
+      readDashboard(c, recipient),
+    ]);
+    expect(sent.balance).toBe(100n - amount);
+    expect(received.balance).toBe(100n + amount);
+    expect(sent.entries).toHaveLength(1);
+    expect(received.entries).toEqual(sent.entries);
+    expect(sent.entries[0]?.to).toBe(accountFor(recipient).address);
+  }
+});
+
 test("native address-balance credits remain spendable", async () => {
   test.skip(live, "Additional fixtures use the local faucet.");
   const c = config();

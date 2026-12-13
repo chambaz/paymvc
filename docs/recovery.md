@@ -15,19 +15,27 @@ A browser can close, an RPC can time out, and a network can drop a transaction. 
 
 ## Outcomes
 
-| Outcome         | Meaning                                                 | What the user can do              |
-| --------------- | ------------------------------------------------------- | --------------------------------- |
-| Preparing       | Building and signing                                    | Wait                              |
-| Pending         | Broadcast; waiting for confirmation                     | Wait                              |
-| Confirmed       | Chain evidence and the expected effect are both present | Continue                          |
-| Failed          | The chain proved that the transaction failed or expired | Retry (a new attempt), or dismiss |
-| Outcome unknown | No proof either way, for example after a timeout        | Recheck the original transaction  |
+| Outcome             | Meaning                                                       | What the user can do              |
+| ------------------- | ------------------------------------------------------------- | --------------------------------- |
+| Preparing           | Building and signing                                          | Wait                              |
+| Pending             | Broadcast; waiting for confirmation                           | Wait                              |
+| Verification needed | Confirmation is saved but the expected effect is not verified | Recheck the original operation    |
+| Confirmed           | Chain evidence and the expected effect are both present       | Continue                          |
+| Failed              | The chain proved that the transaction failed or expired       | Retry (a new attempt), or dismiss |
+| Outcome unknown     | No proof either way, for example after a timeout              | Recheck the original transaction  |
 
 A timeout is never a failure. Never label a speculative state as confirmed.
+
+The application derives the recovery action from the saved intent and journal
+after every save, reload and tab takeover. If any transaction for that intent
+remains, the only recovery action is **Recheck original operation**. If saving
+fails, the last durable session remains available. A matching effect and saved
+confirmation can establish success even after the RPC discards old receipts.
 
 ## Reads
 
 - A failed read keeps the last balance and shows a stale indicator. It never shows zero instead.
+- If the first read fails, show **Balance unavailable**.
 - A failed write keeps the form values.
 - Balances come from the token. Never calculate a balance from activity.
 

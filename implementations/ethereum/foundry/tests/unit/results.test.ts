@@ -32,8 +32,10 @@ const mocks = vi.hoisted(() => ({ read: vi.fn(), transact: vi.fn() }));
 const receipt = { blockNumber: 9n };
 vi.mock("../../src/chain/config", async (original) => ({
   ...(await original<typeof import("../../src/chain/config")>()),
-  publicClient: () => ({
-    getChainId: async () => 31337,
+  publicClient: (deployment: { chainId: number }) => ({
+    getChainId: async () => deployment.chainId,
+    estimateFeesPerGas: async () => ({ maxFeePerGas: 1n }),
+    getBalance: async () => 10n ** 18n,
     getCode: async () => "0x1234",
     getBlockNumber: async () => 10n,
     getBlock: async ({ blockTag }: { blockTag: string }) => ({
@@ -134,6 +136,45 @@ it("excludes a proposed Monad payment and registration from confirmed reads", as
   });
   expect((await readContacts(monad, session, 0n)).addresses).toEqual([]);
 });
+it("checks Monad setup and payment effects at safe or the confirmed receipt block", async () => {
+  const monad = { ...config, chainId: 10143 } as const;
+  const wallet = newSession(monad);
+  const app = payments(
+    monad,
+    wallet,
+    () => {},
+    () => {},
+  );
+  const request = { ...intent, action: "request" } as const;
+  const reads: [string, string | bigint][] = [];
+  mocks.read.mockImplementation(
+    async ({ functionName, blockTag, blockNumber }) => {
+      if (functionName === "token") return monad.token;
+      if (functionName === "decimals") return 0;
+      reads.push([functionName, blockNumber ?? blockTag]);
+      if (functionName === "registered") return blockNumber === 9n;
+      if (functionName === "entry" && blockNumber === 9n)
+        return {
+          ...entry,
+          from: accountFor(wallet).address,
+          kind: Kind.Request,
+          state: State.Pending,
+        };
+      throw notFound;
+    },
+  );
+  await app.setup();
+  await app.execute(request);
+  expect(reads).toEqual([
+    ["registered", "safe"],
+    ["registered", "safe"],
+    ["registered", 9n],
+    ["entry", "safe"],
+    ["entry", "safe"],
+    ["entry", 9n],
+  ]);
+});
+
 it("accepts a saved confirmation and matching effect without receipt history", async () => {
   session.journal[intent.operation] = {
     raw: "0x1234",
