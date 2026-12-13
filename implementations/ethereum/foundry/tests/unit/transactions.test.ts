@@ -183,6 +183,14 @@ it("allows a new attempt once another transaction has used the nonce", async () 
   );
 });
 
+it("keeps a confirmed attempt if the effect is stale and receipt history is unavailable", async () => {
+  session.journal.send!.confirmed = true;
+  mocks.count.mockResolvedValue(NONCE + 1);
+  await expect(run()).rejects.toBeInstanceOf(UnknownOutcome);
+  expect(session.journal.send).toEqual({ raw, hash, confirmed: true });
+  expect(mocks.broadcast).not.toHaveBeenCalled();
+});
+
 it("keeps the saved bytes while the nonce is used only in recent blocks", async () => {
   // A node can return no receipt for a mined transaction. Until the nonce is used at a
   // finalized block, the missing receipt proves nothing.

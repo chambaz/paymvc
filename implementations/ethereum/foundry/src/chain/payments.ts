@@ -262,7 +262,12 @@ export function payments(
           (block) => readEntry(config, owner, operation, block),
           (found) => found !== undefined,
         );
-      } else if (session.journal[operation]) await tx(operation, () => "0x");
+      } else {
+        // A saved receipt and the matching entry suffice even if the RPC
+        // no longer serves the receipt. A used nonce alone cannot disprove it.
+        const saved = session.journal[operation];
+        if (saved && !saved.confirmed) await tx(operation, () => "0x");
+      }
       if (
         entry.to.toLowerCase() !== recipient.toLowerCase() ||
         entry.amount !== amount ||
@@ -287,8 +292,8 @@ export function payments(
           "This request has already been resolved. Refresh its status.",
         );
       if (entry.state === expected) {
-        if (session.journal[intent.operation])
-          await tx(intent.operation, () => "0x");
+        const saved = session.journal[intent.operation];
+        if (saved && !saved.confirmed) await tx(intent.operation, () => "0x");
         return;
       }
       if (intent.action === "approve")
@@ -326,7 +331,8 @@ export function payments(
           ? { blockTag: networkFor(config.chainId).confirmation }
           : { blockNumber }),
       });
-    if (session.journal.register || !(await read())) {
+    const saved = session.journal.register;
+    if ((saved && !saved.confirmed) || !(await read())) {
       progress("Checking testnet funding");
       const { required, balance } = await fundingBudget(config, owner);
       if (!session.journal.register && balance < required)

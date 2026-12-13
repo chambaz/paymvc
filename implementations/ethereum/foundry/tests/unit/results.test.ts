@@ -134,6 +134,17 @@ it("excludes a proposed Monad payment and registration from confirmed reads", as
   });
   expect((await readContacts(monad, session, 0n)).addresses).toEqual([]);
 });
+it("accepts a saved confirmation and matching effect without receipt history", async () => {
+  session.journal[intent.operation] = {
+    raw: "0x1234",
+    hash: keccak256("0x1234"),
+    confirmed: true,
+  };
+  await run();
+  expect(mocks.transact).not.toHaveBeenCalled();
+  entry!.amount = 8n;
+  await expect(run()).rejects.toThrow("does not match");
+});
 it("reconciles the saved transaction and verifies the existing entry", async () => {
   session.journal[intent.operation] = {
     raw: "0x1234",
