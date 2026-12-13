@@ -15,6 +15,7 @@ const migrated = new Set([
   "implementations/solana/pinocchio",
   "implementations/stellar/soroban",
   "implementations/sui/move",
+  "implementations/thruput/rust",
 ]);
 const reference = join(root, "frontend");
 const legacy = join(root, "implementations/thruput/rust");
