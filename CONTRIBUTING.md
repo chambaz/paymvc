@@ -9,8 +9,8 @@ Follow [Add an implementation](docs/adding-an-implementation.md). It lists the s
 ## Change an existing implementation
 
 - Use the target ecosystem's normal patterns.
-- Keep each implementation folder independent. Do not import code, symlink files, or call scripts from another implementation.
-- Shared files must stay identical. If you change one, change it in every implementation in the same pull request. See [frontend architecture](docs/frontend-architecture.md#shared-files).
+- Keep native code independent. Do not import code, symlink files, or call scripts from another implementation.
+- Share application code through `frontend/` and tests through `conformance/`. During migration, keep remaining copies identical. Submit UI changes separately from file moves. See [frontend architecture](docs/frontend-architecture.md#shared-files).
 - If you change behavior, check the [comparison](docs/comparison.md) so that the fix reaches every implementation.
 - Test authorization and failure paths, not only the happy path.
 

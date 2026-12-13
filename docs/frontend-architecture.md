@@ -1,5 +1,11 @@
 # Frontend architecture
 
+The repository is the unit of development. Move shared UI to `frontend/` and
+shared test inputs to `conformance/`. Keep each native client in its own
+implementation. During the move, apply fixes to all remaining copies and
+run the browser tests against both layouts. Keep unrelated UI changes out
+of migration pull requests.
+
 Every implementation uses the same React and TypeScript layout. Shared files are identical in every implementation. Chain-specific code is in `src/chain/` and `src/app.tsx` only. The EVM implementation also has `src/networks/`, which configures its four networks. To compare two chains, compare those two places.
 
 ## Layout

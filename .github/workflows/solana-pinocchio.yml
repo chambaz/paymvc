@@ -5,11 +5,25 @@ on:
     paths:
       - "implementations/solana/pinocchio/**"
       - "conformance/**"
+      - "frontend/**"
+      - "targets.ts"
+      - "build-site.mjs"
+      - "Dockerfile"
+      - ".dockerignore"
+      - "package*.json"
+      - "implementations/*/*/package.json"
       - ".github/workflows/solana-pinocchio.yml"
   pull_request:
     paths:
       - "implementations/solana/pinocchio/**"
       - "conformance/**"
+      - "frontend/**"
+      - "targets.ts"
+      - "build-site.mjs"
+      - "Dockerfile"
+      - ".dockerignore"
+      - "package*.json"
+      - "implementations/*/*/package.json"
       - ".github/workflows/solana-pinocchio.yml"
 permissions:
   contents: read

@@ -5,11 +5,25 @@ on:
     paths:
       - "implementations/aptos/move/**"
       - "conformance/**"
+      - "frontend/**"
+      - "targets.ts"
+      - "build-site.mjs"
+      - "Dockerfile"
+      - ".dockerignore"
+      - "package*.json"
+      - "implementations/*/*/package.json"
       - ".github/workflows/aptos.yml"
   pull_request:
     paths:
       - "implementations/aptos/move/**"
       - "conformance/**"
+      - "frontend/**"
+      - "targets.ts"
+      - "build-site.mjs"
+      - "Dockerfile"
+      - ".dockerignore"
+      - "package*.json"
+      - "implementations/*/*/package.json"
       - ".github/workflows/aptos.yml"
 permissions:
   contents: read

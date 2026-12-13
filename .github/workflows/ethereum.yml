@@ -5,11 +5,25 @@ on:
     paths:
       - "implementations/ethereum/foundry/**"
       - "conformance/**"
+      - "frontend/**"
+      - "targets.ts"
+      - "build-site.mjs"
+      - "Dockerfile"
+      - ".dockerignore"
+      - "package*.json"
+      - "implementations/*/*/package.json"
       - ".github/workflows/ethereum.yml"
   pull_request:
     paths:
       - "implementations/ethereum/foundry/**"
       - "conformance/**"
+      - "frontend/**"
+      - "targets.ts"
+      - "build-site.mjs"
+      - "Dockerfile"
+      - ".dockerignore"
+      - "package*.json"
+      - "implementations/*/*/package.json"
       - ".github/workflows/ethereum.yml"
 permissions:
   contents: read
