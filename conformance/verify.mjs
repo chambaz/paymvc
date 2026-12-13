@@ -9,6 +9,7 @@ import { caseIds, checkContractTests } from "./contract-tests.mjs";
 // check every implementation.
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const migrated = new Set([
+  "implementations/aptos/move",
   "implementations/ethereum/foundry",
   "implementations/solana/anchor",
   "implementations/solana/pinocchio",
