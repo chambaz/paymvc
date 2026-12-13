@@ -10,6 +10,7 @@ on:
       - "build-site.mjs"
       - "Dockerfile"
       - ".dockerignore"
+      - ".npmrc"
       - "package*.json"
       - "implementations/*/*/package.json"
       - ".github/workflows/solana-anchor.yml"
@@ -22,6 +23,7 @@ on:
       - "build-site.mjs"
       - "Dockerfile"
       - ".dockerignore"
+      - ".npmrc"
       - "package*.json"
       - "implementations/*/*/package.json"
       - ".github/workflows/solana-anchor.yml"
@@ -46,7 +48,7 @@ jobs:
         with:
           node-version: "24.21.0"
           cache: npm
-          cache-dependency-path: implementations/solana/anchor/package-lock.json
+          cache-dependency-path: package-lock.json
       - name: Install Rust
         run: |
           rustup toolchain install 1.98.1 --profile minimal --component rustfmt --component clippy
@@ -63,6 +65,7 @@ jobs:
           chmod +x "$RUNNER_TEMP/anchor/bin/anchor"
           echo "$RUNNER_TEMP/anchor/bin" >> "$GITHUB_PATH"
       - run: npm ci
+        working-directory: .
       - run: npm run contracts:build
       - name: Check generated client
         # Fails on changed, new, or deleted generated files.

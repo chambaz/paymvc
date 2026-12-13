@@ -7,7 +7,7 @@ A standalone address-only payments demo using Anchor 1.2.2, Solana Kit 8.6.0, an
 Use Node 24.21.0, Rust 1.98.1, Anchor 1.2.2, Solana 4.1.2, and platform-tools v1.57. Deployment also needs `solana-verify` 0.4.11 (`cargo install solana-verify --version 0.4.11 --locked`). Run commands from this directory:
 
 ```sh
-npm ci
+npm --prefix ../../.. ci
 npm run contracts:build
 npm run local
 ```

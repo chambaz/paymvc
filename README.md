@@ -18,18 +18,17 @@ Try it live at **[www.paymvc.com](https://www.paymvc.com)**. Each network has it
 | [Aptos / Move](implementations/aptos/move/README.md)             | Aptos Testnet                                                          | 5185                   |
 | [Thruput / Rust](implementations/thruput/rust/README.md)         | Thruput Futurenet                                                      | 5189                   |
 
-Each folder is a complete, independent example: contract, frontend, signing, tests, and deployment scripts. The four EVM networks share one implementation with separate network configurations. Solana has two implementations, one per framework.
+Each workspace contains the native contract, signing code, tests and deployment scripts. The four EVM networks share one implementation with separate network configurations. Solana has two implementations, one per framework.
 
 The project landing page is in [`web/`](web/README.md). It has no chain code and runs on port 5170.
 
 ## Try it
 
-Each implementation runs on its own from its folder. For example, Ethereum needs Node 24 and Foundry 1.7.1:
+Install dependencies once from the repository root. Select a workspace to run. For example, Ethereum needs Node 24 and Foundry 1.7.1:
 
 ```sh
-cd implementations/ethereum/foundry
 npm ci
-npm run dev
+npm run dev -w @paymvc/ethereum-foundry
 ```
 
 Open <http://127.0.0.1:5173>. Select **Create demo wallet**, copy your address, get Sepolia ETH from the linked faucet, then select **Start demo**. Registration gives you 100 credits. Send credits to another registered address, or request a payment. Use a second browser profile for a second user.

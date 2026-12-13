@@ -7,7 +7,7 @@ A standalone browser-to-contract payments demo on Thruput. It uses Thruput CLI 0
 Use Node 24.21.0. Run commands from this directory:
 
 ```sh
-npm ci
+npm --prefix ../../.. ci
 npm run dev
 ```
 

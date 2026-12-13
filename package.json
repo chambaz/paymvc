@@ -1,6 +1,14 @@
 {
   "name": "paymvc",
   "private": true,
+  "packageManager": "npm@11.19.0",
+  "engines": {
+    "node": ">=24.21.0"
+  },
+  "workspaces": [
+    "frontend",
+    "implementations/*/*"
+  ],
   "type": "module",
   "scripts": {
     "verify": "node conformance/verify.mjs",

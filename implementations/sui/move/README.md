@@ -9,7 +9,7 @@ Use Sui CLI 1.83.1 and Node 24.21.0. Install that CLI version with `suiup instal
 Run these commands from this directory, including when you copy it outside the repository:
 
 ```sh
-npm ci
+npm --prefix ../../.. ci
 npx playwright install chromium
 npm run check
 npm test

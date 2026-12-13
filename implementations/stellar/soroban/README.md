@@ -7,7 +7,7 @@ Standalone single-wallet PayMVC browser and contracts for Stellar Testnet. This 
 Use Node 24.21.0, Rust 1.96.0, Stellar CLI 30.0.1, and Soroban SDK 29.0.1 (locked in Cargo.toml). Install the Rust `wasm32v1-none` target. Build contracts with `stellar contract build`; bare `cargo build` does not process this SDK's contract specifications.
 
 ```bash
-npm ci
+npm --prefix ../../.. ci
 rustup target add wasm32v1-none
 npm run contracts:build
 npm run dev

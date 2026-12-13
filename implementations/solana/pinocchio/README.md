@@ -9,7 +9,7 @@ This is the same app as [Solana / Anchor](../anchor/README.md), with the same ac
 Use Node 24.21.0, Rust 1.98.1, Solana 4.1.2, and platform-tools v1.57. Deployment also needs `solana-verify` 0.4.11 (`cargo install solana-verify --version 0.4.11 --locked`). Run commands from this directory:
 
 ```sh
-npm ci
+npm --prefix ../../.. ci
 npm run contracts:build
 npm run local
 ```
