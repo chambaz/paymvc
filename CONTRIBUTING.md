@@ -12,13 +12,13 @@ Follow [Add an implementation](docs/adding-an-implementation.md). It lists the s
 
 - Use the target ecosystem's normal patterns.
 - Keep native code independent. Do not import code, symlink files, or call scripts from another implementation.
-- Share application code through `frontend/` and tests through `conformance/`. During migration, keep remaining copies identical. Submit UI changes separately from file moves. See [frontend architecture](docs/frontend-architecture.md#shared-files).
+- Share application code through `frontend/` and tests through `conformance/`. See [frontend architecture](docs/frontend-architecture.md#shared-files).
 - If you change behavior, check the [comparison](docs/comparison.md) so that the fix reaches every implementation.
 - Test authorization and failure paths, not only the happy path.
 
 ## Before you open a pull request
 
-In each implementation you changed, run:
+Run `npm run check` and `npm test` at the root. In each implementation you changed, run:
 
 ```sh
 npm run check
@@ -28,7 +28,7 @@ npm run test:e2e
 npm run test:conformance
 ```
 
-`npm run test:e2e` runs the browser tests against a local chain. `npm run test:conformance` checks the shared files and runs only inside the repository. Some implementations need extra toolchains or commands; see their READMEs.
+`npm run test:e2e` runs the browser tests against a local chain. `npm run test:conformance` checks deployment identity, test coverage and evidence and runs only inside the repository. Some implementations need extra toolchains or commands; see their READMEs.
 
 - A person must review every visual baseline change. Never update a baseline to hide a regression.
 - Report a testnet outage apart from an implementation failure.

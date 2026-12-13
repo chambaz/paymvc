@@ -12,6 +12,14 @@
   "type": "module",
   "scripts": {
     "verify": "node conformance/verify.mjs",
-    "web": "npm --prefix web run dev"
+    "web": "npm --prefix web run dev",
+    "test": "node --test conformance/*.test.mjs && vitest run",
+    "check": "prettier --check frontend/src frontend/*.ts targets.ts conformance/validate.ts conformance/inventory*.mjs build-site.mjs && npm run verify"
+  },
+  "devDependencies": {
+    "ajv": "8.20.0",
+    "ajv-formats": "3.0.1",
+    "prettier": "3.9.10",
+    "vitest": "5.1.0"
   }
 }

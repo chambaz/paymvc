@@ -8,7 +8,7 @@
   },
   "scripts": {
     "dev": "vite --host 127.0.0.1",
-    "check": "tsc --noEmit && prettier --check . && tsx scripts/validate-manifest.ts && aptos move compile --package-dir contracts --dev --fail-on-warning",
+    "check": "tsc --noEmit && prettier --check . && node ../../../conformance/verify.mjs && aptos move compile --package-dir contracts --dev --fail-on-warning",
     "format": "prettier --write .",
     "build": "tsc --noEmit && vite build",
     "test": "aptos move test --package-dir contracts && vitest run",
@@ -33,8 +33,6 @@
     "tsx": "4.23.15",
     "typescript": "7.0.2",
     "vite": "8.3.6",
-    "vitest": "5.1.0",
-    "ajv": "8.20.0",
-    "ajv-formats": "3.0.1"
+    "vitest": "5.1.0"
   }
 }

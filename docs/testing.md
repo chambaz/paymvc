@@ -4,7 +4,7 @@ Tests check what users see, not internal layouts. Every implementation runs the 
 
 ## Shared scenario
 
-`conformance/scenario.ts` defines the scenario. Each implementation keeps a copy in `tests/conformance/` and supplies a driver for its chain.
+`conformance/scenario.ts` defines the scenario. Each implementation imports it and supplies a driver for its chain.
 
 Two users, A and B, use separate browser contexts. Each creates and funds only its own wallet, registers normally, and finds the other by full address. A and B are test labels only; the app never stores names. Both start with 100 credits and no activity.
 
@@ -116,7 +116,7 @@ Use fixed fonts, locale, timezone, animation settings, and test addresses.
 
 ### Visual baselines
 
-Light and dark mode screenshots of the [interface states](ui.md#transaction-states) live only in the EVM implementation (`tests/visual/`). The view is byte-identical in every implementation, and `conformance/verify.mjs` enforces this. The suite uses the UI fixture and needs no local chain. It runs only in the official Playwright Docker image, so every machine renders the same pixels:
+Light and dark mode screenshots of the [interface states](ui.md#transaction-states) live in `frontend/tests/visual/`. Run the commands below in `implementations/ethereum/foundry/`. The suite uses the UI fixture and needs no local chain. It runs only in the official Playwright Docker image, so every machine renders the same pixels:
 
 ```sh
 npm run test:visual         # compare
@@ -150,17 +150,32 @@ Each result records the tested commit (`revision`), the date, the final balances
 
 Run live tests from a clean working tree, so that `revision` is the code that was tested. A new run replaces the old result; Git keeps the history. Evidence never contains keys, signed transactions, browser profiles, or traces.
 
+## Activity reads
+
+Read 50 recent entries and rotate through at most one older request page per
+poll. After approval or decline, check that request first. On Solana and EVM,
+revisit resolved requests too: confirmation can precede finality. An EVM block
+hash mismatch invalidates the retained pages.
+
+Fill small gaps immediately. With 200 or more arrivals, publish the new head
+first, then restore one older page per refresh until the old range is visible.
+This read has a separate budget so pending requests still update.
+
+On Anvil with one request per block and 1,000 loaded rows, reading all 20 pages
+took 23 RPC calls and about 388 KB of response bodies. Checking the head and
+block used five calls and 23 KB. Checking an older request too used nine calls
+and 44 KB. The byte counts depend on the block contents.
+
 ## Repository checks
 
 `conformance/verify.mjs` checks that:
 
-- each implementation's shared files match the Ethereum implementation
-- each implementation's copies of the test files and schemas match `conformance/`
+- the implementation inventory matches `targets.ts` and each destination has evidence for its public deployment
 - each committed evidence file has a chain run and a desktop and mobile browser run, a passed run ends at 85 and 115 credits with four activity rows each, and no field can hold private material
-- each evidence run's `revision` is in the current branch's history, so the evidence describes code that was merged. This needs the full Git history; CI checks out with `fetch-depth: 0`. Merge pull requests with a merge commit: a squash or rebase merge drops the tested commits from the history, and this check then fails.
+- each run's `revision` is in the current branch's history. CI checks out with `fetch-depth: 0`. Squash the code PR first, then run public tests from the merged `main` revision. Submit the evidence in a separate PR so the tested revision stays in history.
 - each implementation's `Caddyfile.template` matches `web/Caddyfile.template` except for `connect-src`, and `connect-src` allows every deployment record's `rpcUrl`
 
-Run it from the repository root for every implementation, or through one implementation's `npm run test:conformance`. It runs only inside the repository. `scripts/validate-manifest.ts`, part of each implementation's `npm run check`, validates `implementation.json` and the evidence files against their schemas.
+Run it from the repository root for every implementation, or through one implementation's `npm run test:conformance`. It runs only inside the repository. `conformance/validate.ts` validates `implementation.json` and the evidence files against their schemas.
 
 Each implementation also runs its own checks:
 

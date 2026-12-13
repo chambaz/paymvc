@@ -165,7 +165,7 @@ The contract tests declare the few Foundry cheatcodes that they use in a small `
 
 Visual baselines live only in this implementation, because the view is byte-identical in every implementation (`conformance/verify.mjs` enforces this). `tests/visual/` screenshots the UI fixture in light and dark mode and needs no local chain. `npm run test:visual` compares and `npm run test:visual:update` regenerates the baselines. Both run in the Playwright Docker image, so Docker is required.
 
-`npm run test:conformance` compares the shared files, the test snapshots, and the committed evidence with the repository, so it runs only inside the repository. The other commands run independently after you copy this folder out of the repository.
+`npm run test:conformance` checks the deployment records, evidence, and the committed evidence with the repository, so it runs only inside the repository. The other commands run independently after you copy this folder out of the repository.
 
 ### The networks
 
@@ -181,7 +181,7 @@ npm run test:live:browser -- --network base
 - `npm run test:live` signs the scenario in Node: send, approval, decline, reverse request, and an external token transfer. It verifies balances 85/115 and four activity records for each user.
 - `npm run test:live:browser` serves the production build (run `npm run build` first) on the network's port and runs the same scenario in the browser, on desktop and then on mobile. It also checks reload and reset.
 
-Each command writes its result to `evidence/NETWORK.json` (for example `evidence/base.json`), in the format of `evidence.schema.json`. `chain` is the `test:live` result; `browser` has one result per viewport. A command replaces only its own result. If the deployment changed, the command starts a new file. Each result records the commit (`git rev-parse HEAD`), the date, the final balances and activity counts of A and B, and the transaction hashes in scenario order. `npm run check` validates every evidence file.
+Each command writes its result to `evidence/NETWORK.json` (for example `evidence/base.json`), in the format of `../../../conformance/evidence.schema.json`. `chain` is the `test:live` result; `browser` has one result per viewport. A command replaces only its own result. If the deployment changed, the command starts a new file. Each result records the commit (`git rev-parse HEAD`), the date, the final balances and activity counts of A and B, and the transaction hashes in scenario order. `npm run check` validates every evidence file.
 
 Run live commands from a clean working tree: if this folder has uncommitted changes outside `evidence/`, the command writes `.local/evidence-NETWORK.json` instead and prints a notice. Commit the evidence file after the run.
 

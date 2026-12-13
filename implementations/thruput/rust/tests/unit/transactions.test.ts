@@ -12,7 +12,7 @@ import { deserializeSignedTransaction } from "@thruputchain/client/transaction";
 import { networkHash } from "@thruputchain/protocol";
 import type { Client } from "../../src/chain/config";
 import { PayMVC } from "../../src/chain/generated/paymvc";
-import { recheckOnce } from "../../src/chain/recovery";
+import { recheckOnce } from "../../../../../frontend/src/lib/recovery";
 import { newSession, type Session } from "../../src/chain/session";
 import {
   transact,

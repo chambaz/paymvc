@@ -11,7 +11,7 @@ import {
 import { fetchDirectory } from "../../src/chain/generated";
 import { newSession, operationId } from "../../src/chain/session";
 import { payments, entryAddress, readAccount } from "../../src/chain/payments";
-import { canonicalScenario } from "../conformance/scenario";
+import { canonicalScenario } from "../../../../../conformance/scenario";
 import {
   browserScenario,
   create as createWallet,

@@ -1,3 +1,4 @@
+import { validateEvidence } from "../../../../conformance/validate";
 import { execFileSync } from "node:child_process";
 import {
   existsSync,
@@ -8,8 +9,6 @@ import {
 } from "node:fs";
 import { dirname } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { Ajv } from "ajv";
-import addFormats from "ajv-formats";
 import type { Deployment } from "../src/chain/config";
 
 export type Viewport = "desktop" | "mobile";
@@ -33,14 +32,6 @@ export interface Evidence {
 export type Result = Omit<Run, "revision" | "date">;
 
 const read = (path: string) => JSON.parse(readFileSync(path, "utf8"));
-const ajv = new Ajv({ strict: true });
-addFormats(ajv);
-const validate = ajv.compile<Evidence>(read("evidence.schema.json"));
-
-export function validateEvidence(value: unknown, name: string) {
-  if (!validate(value))
-    throw new Error(`${name} is invalid: ${ajv.errorsText(validate.errors)}`);
-}
 
 /** The first line of an error, without terminal colors, for `failure`. */
 export function failureText(error: unknown) {
@@ -72,7 +63,13 @@ export function writeEvidence(
   const manifest = read("implementation.json");
   // Earlier runs update `evidence/`, so those changes do not make the tree dirty.
   const dirty =
-    git("status", "--porcelain", "--", ".", ":(exclude)evidence") !== "";
+    git(
+      "status",
+      "--porcelain",
+      "--",
+      ":/",
+      ":(top,exclude)implementations/*/*/evidence/*.json",
+    ) !== "";
   const path =
     local || dirty
       ? `.local/evidence-${c.network}.json`

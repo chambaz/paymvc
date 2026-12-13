@@ -1,9 +1,8 @@
+import { validateEvidence } from "../../../../conformance/validate";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import { dirname, join } from "node:path";
-import Ajv from "ajv";
-import addFormats from "ajv-formats";
 import type { Deployment } from "../src/chain/config";
 
 export type Viewport = "desktop" | "mobile";
@@ -30,15 +29,6 @@ type Evidence = {
 };
 
 const read = (path: string) => JSON.parse(readFileSync(path, "utf8"));
-const ajv = new Ajv({ strict: true, allErrors: true });
-addFormats.default(ajv);
-const validate = ajv.compile<Evidence>(read("evidence.schema.json"));
-
-/** Throws when `evidence` does not follow `evidence.schema.json`. */
-export function validateEvidence(evidence: unknown, path: string) {
-  if (!validate(evidence))
-    throw new Error(`${path}: ${ajv.errorsText(validate.errors)}`);
-}
 
 function git(...args: string[]) {
   return execFileSync("git", args, {
@@ -49,7 +39,13 @@ function git(...args: string[]) {
 
 /** The tested commit, and whether this implementation has changes other than its evidence. */
 function revision() {
-  const changes = git("status", "--porcelain", "--", ".", ":!evidence");
+  const changes = git(
+    "status",
+    "--porcelain",
+    "--",
+    ":/",
+    ":(top,exclude)implementations/*/*/evidence/*.json",
+  );
   return { hash: git("rev-parse", "HEAD"), clean: changes === "" };
 }
 

@@ -3,7 +3,10 @@ import AxeBuilder from "@axe-core/playwright";
 import { readFileSync, writeFileSync, existsSync, renameSync } from "node:fs";
 import { requestSuiFromFaucetV2 } from "@mysten/sui/faucet";
 import { Transaction } from "@mysten/sui/transactions";
-import { canonicalScenario, type User } from "../conformance/scenario";
+import {
+  canonicalScenario,
+  type User,
+} from "../../../../../conformance/scenario";
 import {
   parseDeployment,
   deploymentKey,

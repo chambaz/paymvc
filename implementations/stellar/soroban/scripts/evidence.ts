@@ -1,9 +1,8 @@
+import { validateEvidence } from "../../../../conformance/validate";
 import { execFileSync } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
-import Ajv from "ajv";
-import addFormats from "ajv-formats";
 import { z } from "zod";
 import type { Deployment } from "../src/chain/config";
 import { readApp, readToken } from "../src/chain/payments";
@@ -47,7 +46,13 @@ const git = (...args: string[]) =>
 
 /** True if this implementation has uncommitted changes outside evidence/. */
 const dirty = () =>
-  git("status", "--porcelain", "--", ".", ":!evidence") !== "";
+  git(
+    "status",
+    "--porcelain",
+    "--",
+    ":/",
+    ":(top,exclude)implementations/*/*/evidence/*.json",
+  ) !== "";
 
 /** Successful transactions that each user signed, merged in ledger order. */
 async function transactions(c: Deployment, users: { a: string; b: string }) {
@@ -95,7 +100,7 @@ async function state(c: Deployment, owner: string) {
 /**
  * Records one scenario run for users A and B. `viewport` selects the browser
  * section; without it the run replaces the chain section. Public evidence is
- * written only on a public network with no uncommitted changes in this folder.
+ * written only on a public network with no uncommitted changes in the repository.
  */
 export async function recordEvidence(
   c: Deployment,
@@ -171,19 +176,8 @@ export async function recordEvidence(
   await writeFile(path, `${JSON.stringify(evidence, null, 2)}\n`);
   if (path.startsWith(".local/"))
     console.log(
-      `Evidence written to ${path} (${local ? "local network" : "uncommitted changes"}); public evidence needs a public network and no uncommitted changes in this folder.`,
+      `Evidence written to ${path} (${local ? "local network" : "uncommitted changes"}); public evidence needs a public network and no uncommitted changes in the repository.`,
     );
   else console.log(`Evidence written to ${path}.`);
   return run;
-}
-
-const ajv = new Ajv({ strict: true });
-addFormats(ajv);
-const validate = ajv.compile(
-  JSON.parse(await readFile("evidence.schema.json", "utf8")),
-);
-/** Throws if `evidence` does not follow evidence.schema.json. */
-export function validateEvidence(evidence: unknown, name = "Evidence") {
-  if (!validate(evidence))
-    throw new Error(`${name} is invalid: ${ajv.errorsText(validate.errors)}`);
 }

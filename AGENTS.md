@@ -3,7 +3,7 @@
 Read `SPEC.md` and `docs/adding-an-implementation.md` first. For work on one implementation, also read its README.
 
 - Keep all chain signing, reads, and transaction construction visible in `src/chain/`.
-- Edit shared UI in `frontend/` when present. Keep remaining copies identical during migration. See `docs/frontend-architecture.md#shared-files`.
+- Edit shared UI in `frontend/` and shared tests in `conformance/`. See `docs/frontend-architecture.md#shared-files`.
 - Use the platform's best native tools. Keep names and data shapes the same as the other implementations, but do not copy another chain's workaround.
 - Use exact integer amounts. Never derive balances from activity.
 - Save signed transactions before broadcast. Reconcile uncertain outcomes before retrying. See `docs/recovery.md`.

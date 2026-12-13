@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { recheckOnce } from "../../src/chain/recovery";
+import { recheckOnce } from "../frontend/src/lib/recovery";
 
 afterEach(() => vi.useRealTimers());
 
