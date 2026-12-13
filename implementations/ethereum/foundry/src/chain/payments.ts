@@ -119,7 +119,9 @@ export async function readEntry(
       abi: paymvcAbi,
       functionName: "entry",
       args: [from, operation],
-      blockNumber,
+      ...(blockNumber === undefined
+        ? { blockTag: networkFor(config.chainId).confirmation }
+        : { blockNumber }),
     });
   } catch (error) {
     const notFound =
@@ -135,8 +137,7 @@ export async function readEntry(
 }
 
 /**
- * The effect of a mined transaction. PayMVC effects are never undone, so a read at the
- * latest block that shows the effect is valid. Otherwise the read runs at the receipt's
+ * First check the network's confirmation tag. Otherwise read at the receipt's
  * block, so a lagging node cannot hide the result. A node that cannot serve that block,
  * because it has not reached it or no longer keeps its state, leaves the result pending.
  */
@@ -321,7 +322,9 @@ export function payments(
         abi: paymvcAbi,
         functionName: "registered",
         args: [owner],
-        blockNumber,
+        ...(blockNumber === undefined
+          ? { blockTag: networkFor(config.chainId).confirmation }
+          : { blockNumber }),
       });
     if (session.journal.register || !(await read())) {
       progress("Checking testnet funding");
@@ -346,13 +349,21 @@ export function payments(
   return { setup, execute };
 }
 
+/** Pin all reads in a page to one eligible block. Monad's head is speculative. */
+async function snapshotBlock(config: Deployment) {
+  const client = publicClient(config);
+  if (networkFor(config.chainId).confirmation === "latest")
+    return client.getBlockNumber({ cacheTime: 0 });
+  return (await client.getBlock({ blockTag: "safe" })).number;
+}
+
 export async function readContacts(
   config: Deployment,
   session: Session,
   start: bigint,
 ) {
   const client = publicClient(config);
-  const blockNumber = await client.getBlockNumber({ cacheTime: 0 });
+  const blockNumber = await snapshotBlock(config);
   const count = await client.readContract({
     address: config.address,
     abi: paymvcAbi,
@@ -392,7 +403,7 @@ export async function readDashboard(
 ) {
   const client = publicClient(config);
   const owner = accountFor(session).address;
-  const blockNumber = await client.getBlockNumber({ cacheTime: 0 });
+  const blockNumber = await snapshotBlock(config);
   const [balance, count] = await Promise.all([
     client.readContract({
       address: config.token,
