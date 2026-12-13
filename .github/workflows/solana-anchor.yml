@@ -5,11 +5,25 @@ on:
     paths:
       - "implementations/solana/anchor/**"
       - "conformance/**"
+      - "frontend/**"
+      - "targets.ts"
+      - "build-site.mjs"
+      - "Dockerfile"
+      - ".dockerignore"
+      - "package*.json"
+      - "implementations/*/*/package.json"
       - ".github/workflows/solana-anchor.yml"
   pull_request:
     paths:
       - "implementations/solana/anchor/**"
       - "conformance/**"
+      - "frontend/**"
+      - "targets.ts"
+      - "build-site.mjs"
+      - "Dockerfile"
+      - ".dockerignore"
+      - "package*.json"
+      - "implementations/*/*/package.json"
       - ".github/workflows/solana-anchor.yml"
 permissions:
   contents: read

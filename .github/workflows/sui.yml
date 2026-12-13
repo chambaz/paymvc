@@ -5,11 +5,25 @@ on:
     paths:
       - "implementations/sui/move/**"
       - "conformance/**"
+      - "frontend/**"
+      - "targets.ts"
+      - "build-site.mjs"
+      - "Dockerfile"
+      - ".dockerignore"
+      - "package*.json"
+      - "implementations/*/*/package.json"
       - ".github/workflows/sui.yml"
   pull_request:
     paths:
       - "implementations/sui/move/**"
       - "conformance/**"
+      - "frontend/**"
+      - "targets.ts"
+      - "build-site.mjs"
+      - "Dockerfile"
+      - ".dockerignore"
+      - "package*.json"
+      - "implementations/*/*/package.json"
       - ".github/workflows/sui.yml"
 permissions:
   contents: read

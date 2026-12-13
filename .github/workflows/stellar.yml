@@ -5,11 +5,25 @@ on:
     paths:
       - "implementations/stellar/soroban/**"
       - "conformance/**"
+      - "frontend/**"
+      - "targets.ts"
+      - "build-site.mjs"
+      - "Dockerfile"
+      - ".dockerignore"
+      - "package*.json"
+      - "implementations/*/*/package.json"
       - ".github/workflows/stellar.yml"
   pull_request:
     paths:
       - "implementations/stellar/soroban/**"
       - "conformance/**"
+      - "frontend/**"
+      - "targets.ts"
+      - "build-site.mjs"
+      - "Dockerfile"
+      - ".dockerignore"
+      - "package*.json"
+      - "implementations/*/*/package.json"
       - ".github/workflows/stellar.yml"
 permissions:
   contents: read
