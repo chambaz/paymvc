@@ -695,13 +695,18 @@ export async function readAccount(c: Deployment, owner: Address) {
   };
 }
 
-export async function readDashboard(c: Deployment, s: Session, limit = 50) {
+export async function readDashboard(
+  c: Deployment,
+  s: Session,
+  limit = 50,
+  cursor?: bigint,
+) {
   const visitor = accountFor(s).address;
   const { slot, balance, count } = await readAccount(c, visitor);
   // Read pages with an absolute cursor: each page holds the records with index < `before`.
   // A record that lands between reads gets a new, higher index, so it never shifts a later page.
   const entries: Awaited<ReturnType<typeof readActivity>> = [];
-  let before = count;
+  let before = cursor ?? count;
   while (before > 0n && entries.length < limit) {
     const page = await readActivity(
       c,

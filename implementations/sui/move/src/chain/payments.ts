@@ -157,7 +157,12 @@ export async function readContacts(c: Deployment, s: Session, start: bigint) {
   }
   return { addresses, next: cursor < total ? cursor : undefined };
 }
-export async function readDashboard(c: Deployment, s: Session, limit = 50) {
+export async function readDashboard(
+  c: Deployment,
+  s: Session,
+  limit = 50,
+  cursor?: bigint,
+) {
   const owner = accountFor(s).address;
   const [[member, count, ...pages], { balance }] = await Promise.all([
     view(c, (read, tx) => {
@@ -168,12 +173,16 @@ export async function readDashboard(c: Deployment, s: Session, limit = 50) {
       const pages: TransactionResult[] = [];
       for (let offset = 0; offset < limit; offset += PAGE_LIMIT) {
         const before =
-          offset === 0
-            ? count
-            : tx.moveCall({
-                target: "0x1::u64::saturating_sub",
-                arguments: [count, tx.pure.u64(offset)],
-              });
+          cursor !== undefined
+            ? tx.pure.u64(
+                cursor > BigInt(offset) ? cursor - BigInt(offset) : 0n,
+              )
+            : offset === 0
+              ? count
+              : tx.moveCall({
+                  target: "0x1::u64::saturating_sub",
+                  arguments: [count, tx.pure.u64(offset)],
+                });
         pages.push(
           read(
             "activity",

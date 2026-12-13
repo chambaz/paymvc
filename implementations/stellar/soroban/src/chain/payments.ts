@@ -153,14 +153,19 @@ export async function verifyDeployment(c: Deployment) {
 }
 // Reads the newest `limit` entries. `before` is an absolute history index, so a
 // record that lands between page reads cannot shift or repeat a row.
-export async function readDashboard(c: Deployment, s: Session, limit = 50) {
+export async function readDashboard(
+  c: Deployment,
+  s: Session,
+  limit = 50,
+  cursor?: bigint,
+) {
   const owner = accountFor(s).address;
   const [balance, count] = await Promise.all([
     readToken<bigint>(c, owner, "balance", { id: owner }),
     readApp<bigint>(c, owner, "activity_count", { account: owner }),
   ]);
   const entries: ActivityEntry[] = [];
-  for (let before = count; before > 0n && entries.length < limit;) {
+  for (let before = cursor ?? count; before > 0n && entries.length < limit;) {
     const page = (
       await readApp<RawEntry[]>(c, owner, "activity", {
         account: owner,

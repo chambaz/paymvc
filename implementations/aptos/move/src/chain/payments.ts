@@ -242,14 +242,19 @@ async function contactsAt(
   }
   return { addresses, next: cursor < count ? cursor : undefined };
 }
-export const readDashboard = (c: Deployment, s: Session, limit = 50) =>
-  atOneVersion(c, (version) => dashboardAt(c, s, limit, version));
+export const readDashboard = (
+  c: Deployment,
+  s: Session,
+  limit = 50,
+  cursor?: bigint,
+) => atOneVersion(c, (version) => dashboardAt(c, s, limit, version, cursor));
 /** The balance, count, and pages at one ledger version, so they agree. */
 async function dashboardAt(
   c: Deployment,
   s: Session,
   limit: number,
   version: bigint,
+  cursor?: bigint,
 ) {
   const owner = accountFor(s).address;
   const [balance, count] = await Promise.all([
@@ -259,7 +264,7 @@ async function dashboardAt(
   const total = BigInt(integer.parse(count));
   const entries: Entry[] = [];
   // `before` is an absolute history index, so a new entry cannot shift a later page.
-  let before = total;
+  let before = cursor ?? total;
   while (before > 0n && entries.length < limit) {
     const page = z
       .array(entrySchema)

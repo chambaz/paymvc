@@ -356,11 +356,10 @@ export function payments(
 }
 
 /** Pin all reads in a page to one eligible block. Monad's head is speculative. */
-async function snapshotBlock(config: Deployment) {
-  const client = publicClient(config);
-  if (networkFor(config.chainId).confirmation === "latest")
-    return client.getBlockNumber({ cacheTime: 0 });
-  return (await client.getBlock({ blockTag: "safe" })).number;
+function snapshotBlock(config: Deployment) {
+  return publicClient(config).getBlock({
+    blockTag: networkFor(config.chainId).confirmation,
+  });
 }
 
 export async function readContacts(
@@ -369,7 +368,7 @@ export async function readContacts(
   start: bigint,
 ) {
   const client = publicClient(config);
-  const blockNumber = await snapshotBlock(config);
+  const { number: blockNumber } = await snapshotBlock(config);
   const count = await client.readContract({
     address: config.address,
     abi: paymvcAbi,
@@ -406,10 +405,11 @@ export async function readDashboard(
   config: Deployment,
   session: Session,
   limit: number,
+  cursor?: bigint,
 ) {
   const client = publicClient(config);
   const owner = accountFor(session).address;
-  const blockNumber = await snapshotBlock(config);
+  const { number: blockNumber, hash } = await snapshotBlock(config);
   const [balance, count] = await Promise.all([
     client.readContract({
       address: config.token,
@@ -426,7 +426,8 @@ export async function readDashboard(
       blockNumber,
     }),
   ]);
-  const shown = count < BigInt(limit) ? count : BigInt(limit);
+  const before = cursor ?? count;
+  const shown = before < BigInt(limit) ? before : BigInt(limit);
   // Each page starts below an absolute history index, so pages never overlap.
   const pages = await Promise.all(
     Array.from({ length: Math.ceil(Number(shown) / 50) }, (_, page) =>
@@ -434,7 +435,7 @@ export async function readDashboard(
         address: config.address,
         abi: paymvcAbi,
         functionName: "activity",
-        args: [owner, count - BigInt(page * 50), 50n],
+        args: [owner, before - BigInt(page * 50), 50n],
         blockNumber,
       }),
     ),
@@ -442,7 +443,11 @@ export async function readDashboard(
   const entries = pages
     .flat()
     .map((entry) => ({ ...entry, id: entryId(entry.from, entry.operation) }));
-  return { balance, count, entries, blockNumber };
+  // Before retaining older pages, check that this snapshot is still on the
+  // canonical chain. A reorg can undo a resolution without changing the count.
+  const isCanonical = async () =>
+    (await client.getBlock({ blockNumber })).hash === hash;
+  return { balance, count, entries, blockNumber, isCanonical };
 }
 export type Dashboard = Awaited<ReturnType<typeof readDashboard>>;
 export type ActivityEntry = Dashboard["entries"][number];

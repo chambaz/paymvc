@@ -8,7 +8,7 @@ const mocks = vi.hoisted(() => ({ read: vi.fn() }));
 vi.mock("../../src/chain/config", async (original) => ({
   ...(await original<typeof import("../../src/chain/config")>()),
   publicClient: () => ({
-    getBlockNumber: async () => 42n,
+    getBlock: async () => ({ number: 42n }),
     readContract: mocks.read,
   }),
 }));

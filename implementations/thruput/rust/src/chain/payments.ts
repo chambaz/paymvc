@@ -203,7 +203,12 @@ export type DisplayEntry = ReturnType<typeof displayEntry>;
  * Read the balance and the newest `limit` activity entries. `before` is an
  * absolute history index, so a new entry never shifts a later page.
  */
-export async function readDashboard(c: Deployment, s: Session, limit = 50) {
+export async function readDashboard(
+  c: Deployment,
+  s: Session,
+  limit = 50,
+  cursor?: bigint,
+) {
   return withDeployment(c, async (client) => {
     const address = addressFromBase58(c.address);
     const owner = addressFromBase58(accountFor(s).address);
@@ -221,7 +226,7 @@ export async function readDashboard(c: Deployment, s: Session, limit = 50) {
     if (balance!.kind !== "return" || count!.kind !== "return")
       throw new Error("Account reads are unavailable.");
     const pages = [];
-    let before = count!.value;
+    let before = cursor ?? count!.value;
     let remaining = BigInt(limit);
     while (before > 0n && remaining > 0n) {
       const size = remaining < ACTIVITY_PAGE ? remaining : ACTIVITY_PAGE;

@@ -23,3 +23,5 @@ export function requestState(entry: Entry) {
     ? ["Pending", "Paid", "Declined"][entry.state]!
     : null;
 }
+
+export const needsRecheck = (entry: Entry) => requestState(entry) === "Pending";
