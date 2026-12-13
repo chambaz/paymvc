@@ -104,7 +104,7 @@ beforeEach(async () => {
   mocks.transact.mockRejectedValue(new RevertedTransaction(42n));
 });
 
-const send = () =>
+const send = (operation = operationId()) =>
   payments(
     config,
     s,
@@ -115,12 +115,26 @@ const send = () =>
     recipient: peer,
     amount: "5",
     id: "",
-    operation: operationId(),
+    operation,
   });
 const sent = () => ({
   exists: true,
   programAddress: config.program,
   data: { from: actor, to: peer, amount: 5n, kind: Kind.Transfer },
+});
+
+it("accepts a confirmed send after reload when signature history is unavailable", async () => {
+  const operation = operationId();
+  s.journal[operation] = {
+    raw: "saved",
+    hash: "saved",
+    lastValidBlockHeight: "100",
+    confirmed: true,
+  };
+  s = structuredClone(s);
+  mocks.maybeEntry.mockResolvedValue(sent());
+  await send(operation);
+  expect(mocks.transact).not.toHaveBeenCalled();
 });
 
 it("reports a send as done when an earlier attempt made the entry", async () => {
