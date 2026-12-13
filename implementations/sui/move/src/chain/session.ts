@@ -40,11 +40,7 @@ const schema = z.object({
 });
 export type Session = z.infer<typeof schema>;
 export type Intent = z.infer<typeof intentSchema>;
-export function parseAmount(input: string) {
-  if (!amountSchema.safeParse(input).success)
-    throw new Error("Enter a whole amount from 1 to 1,000,000.");
-  return BigInt(input);
-}
+export { parseAmount } from "@paymvc/frontend/amount";
 export function validateOperation(value: string) {
   if (!operationSchema.safeParse(value).success)
     throw new Error("Use a nonzero 32-byte operation ID.");
