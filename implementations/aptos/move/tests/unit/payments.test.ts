@@ -17,6 +17,7 @@ import {
   moduleHash,
   operationBytes,
   payments,
+  readContacts,
   readDashboard,
 } from "../../src/chain/payments";
 import { normalizeAddress, type Deployment } from "../../src/chain/config";
@@ -73,13 +74,13 @@ function chainEntry(from: string, to: string, kind: string, state: string) {
     state: { __variant__: state },
   };
 }
-function savedSend(s: Session, label: string) {
+function savedCall(s: Session, label: string, action: string) {
   const transaction = new SimpleTransaction(
     new RawTransaction(
       AccountAddress.fromString(accountFor(s).address),
       0n,
       new TransactionPayloadEntryFunction(
-        EntryFunction.build(`${c.package}::paymvc`, "send", [], []),
+        EntryFunction.build(`${c.package}::paymvc`, action, [], []),
       ),
       20000n,
       100n,
@@ -148,6 +149,84 @@ beforeEach(async () => {
     ],
   );
 });
+
+it("checks registration at the committed version after a lost response", async () => {
+  const s = newSession(c);
+  savedCall(s, "setup:register", "register");
+  client.getTransactionByHash.mockResolvedValue({
+    type: "user_transaction",
+    success: true,
+    version: "88",
+  });
+  client.view.mockImplementation(async ({ payload, options }) =>
+    payload.function.endsWith("::registered")
+      ? [options.ledgerVersion === 88n]
+      : [views.metadata],
+  );
+  await payments(c, s, vi.fn(), vi.fn()).setup();
+  expect(s.ready).toBe(true);
+  expect(s.journal["setup:register"]?.committedVersion).toBe("88");
+});
+
+it("recovers permanent membership after the confirmed version is pruned", async () => {
+  const s = newSession(c);
+  savedCall(s, "setup:register", "register");
+  Object.assign(s.journal["setup:register"]!, {
+    confirmed: true,
+    committedVersion: "30",
+  });
+  client.view.mockImplementation(async ({ payload, options }) => {
+    if (!payload.function.endsWith("::registered")) return [views.metadata];
+    if (options.ledgerVersion === 30n)
+      throw new AptosApiError({
+        apiType: AptosApiType.FULLNODE,
+        aptosRequest: { url: c.rpcUrl, method: "POST" },
+        aptosResponse: {
+          status: 410,
+          statusText: "Gone",
+          url: c.rpcUrl,
+          headers: {},
+          data: { message: "Version pruned", error_code: "version_pruned" },
+        },
+      });
+    return [options.ledgerVersion === 42n];
+  });
+  await payments(c, s, vi.fn(), vi.fn()).setup();
+  expect(s.ready).toBe(true);
+  expect(client.transaction.build.simple).not.toHaveBeenCalled();
+});
+
+it.each([5, 10])(
+  "consumes self after %i contacts without skipping a new registration",
+  async (n) => {
+    const s = newSession(c);
+    const others = Array.from({ length: n }, (_, i) =>
+      normalizeAddress(`0x${(i + 1).toString(16)}`),
+    );
+    const directory = [...others, accountFor(s).address];
+    client.view.mockImplementation(async ({ payload }) => {
+      const [start, size] = payload.functionArguments;
+      return [
+        payload.function.endsWith("::profiles")
+          ? directory.slice(Number(start), Number(start + size))
+          : String(directory.length),
+      ];
+    });
+    const start = BigInt(n - 5);
+    if (start) expect((await readContacts(c, s, 0n)).next).toBe(start);
+    expect(await readContacts(c, s, start)).toEqual({
+      addresses: others.slice(-5),
+      next: undefined,
+    });
+    directory.push(recipient);
+    const page = await readContacts(c, s, start);
+    expect(page.next).toBe(BigInt(n + 1));
+    expect(await readContacts(c, s, page.next!)).toEqual({
+      addresses: [recipient],
+      next: undefined,
+    });
+  },
+);
 
 it("reads the whole dashboard at one ledger version with an absolute cursor", async () => {
   const s = newSession(c);
@@ -263,7 +342,7 @@ it("blocks a send without enough credits before signing", async () => {
 it("skips the balance check when a saved transaction exists", async () => {
   const s = newSession(c);
   const intent = sendIntent(s);
-  savedSend(s, `${intent.operation}:send`);
+  savedCall(s, `${intent.operation}:send`, "send");
   views.entry = {
     vec: [chainEntry(accountFor(s).address, recipient, "Transfer", "Paid")],
   };
@@ -308,6 +387,36 @@ it("resolves a request by its (from, operation) key", async () => {
     operationBytes(operation),
   ]);
 });
+
+it.each([
+  ["approve", "Declined"],
+  ["decline", "Paid"],
+] as const)(
+  "does not retry %s after the opposite response commits",
+  async (action, state) => {
+    const s = newSession(c);
+    const intent = {
+      action,
+      recipient,
+      amount: "10",
+      id: entryId(recipient, operation),
+      operation: "2".repeat(64),
+    };
+    s.intent = intent;
+    savedCall(s, `${intent.operation}:${action}`, action);
+    views.entry = {
+      vec: [chainEntry(recipient, accountFor(s).address, "Request", state)],
+    };
+    const persist = vi.fn();
+    await expect(
+      payments(c, s, persist, vi.fn()).execute(intent),
+    ).rejects.toThrow(`was ${state.toLowerCase()}`);
+    expect(s.intent).toBeNull();
+    expect(s.journal).toEqual({});
+    expect(persist).toHaveBeenCalledOnce();
+    expect(client.transaction.build.simple).not.toHaveBeenCalled();
+  },
+);
 
 it("refuses to resolve a request for another payer", async () => {
   const s = newSession(c);

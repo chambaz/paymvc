@@ -225,31 +225,29 @@ async function contactsAt(
   const owner = accountFor(s).address;
   let cursor = start;
   const addresses: string[] = [];
-  while (cursor < count && addresses.length < 5) {
-    const page = z
-      .array(address)
-      .parse(
-        await view(
-          c,
-          "paymvc::profiles",
-          [cursor, BigInt(5 - addresses.length)],
-          version,
-        ),
-      );
-    if (!page.length) break;
-    cursor += BigInt(page.length);
-    addresses.push(...page.filter((value) => value !== owner));
+  const page = z
+    .array(address)
+    .parse(await view(c, "paymvc::profiles", [start, 6n], version));
+  for (const value of page) {
+    if (addresses.length === 5 && value !== owner) break;
+    cursor++;
+    if (value !== owner) addresses.push(value);
   }
   return { addresses, next: cursor < count ? cursor : undefined };
 }
-export const readDashboard = (c: Deployment, s: Session, limit = 50) =>
-  atOneVersion(c, (version) => dashboardAt(c, s, limit, version));
+export const readDashboard = (
+  c: Deployment,
+  s: Session,
+  limit = 50,
+  cursor?: bigint,
+) => atOneVersion(c, (version) => dashboardAt(c, s, limit, version, cursor));
 /** The balance, count, and pages at one ledger version, so they agree. */
 async function dashboardAt(
   c: Deployment,
   s: Session,
   limit: number,
   version: bigint,
+  cursor?: bigint,
 ) {
   const owner = accountFor(s).address;
   const [balance, count] = await Promise.all([
@@ -259,7 +257,7 @@ async function dashboardAt(
   const total = BigInt(integer.parse(count));
   const entries: Entry[] = [];
   // `before` is an absolute history index, so a new entry cannot shift a later page.
-  let before = total;
+  let before = cursor ?? total;
   while (before > 0n && entries.length < limit) {
     const page = z
       .array(entrySchema)
@@ -353,8 +351,25 @@ export function payments(
     async setup() {
       await verifyDeployment(c);
       const saved = s.journal["setup:register"];
+      const membership = async () => {
+        const version = s.journal["setup:register"]?.committedVersion;
+        if (!version) return registered(c, owner);
+        try {
+          return await registered(c, owner, BigInt(version));
+        } catch (error) {
+          if (
+            !(error instanceof AptosApiError) ||
+            error.data?.error_code !== "version_pruned"
+          )
+            throw error;
+          // Membership is permanent. A later version can prove it too.
+          const latest = BigInt((await latestLedger(c)).ledger_version);
+          if (latest < BigInt(version)) throw new ResultPending();
+          return registered(c, owner, latest);
+        }
+      };
       // Only this wallet can register itself, so membership proves the saved transaction.
-      if (await registered(c, owner)) confirmSaved("setup:register");
+      if (await membership()) confirmSaved("setup:register");
       else {
         if (!saved) {
           const funding = await fundingBudget(c, owner);
@@ -370,7 +385,7 @@ export function payments(
           (ledger) => buildCall(c, s, ledger, "register"),
           async (version) => !(await registered(c, owner, version)),
         );
-        if (!(await registered(c, owner))) throw new ResultPending();
+        if (!(await membership())) throw new ResultPending();
       }
       s.ready = true;
       persist();
@@ -395,6 +410,8 @@ export function payments(
       // Reads after a commit use its ledger version, so a lagging node cannot hide it.
       const check = async (version?: bigint) => {
         const found = await readEntry(c, key.from, key.operation, version);
+        if (found && found.id !== intent.id)
+          throw new Error("The node returned a different entry.");
         if (creates) {
           if (!found) return false;
           if (
@@ -414,8 +431,22 @@ export function payments(
         )
           throw new Error("Only the intended payer can resolve this request.");
         const expected = action === "approve" ? "Paid" : "Declined";
-        if (found.state !== "Pending" && found.state !== expected)
-          throw new Error("This request was already resolved differently.");
+        if (found.state !== "Pending" && found.state !== expected) {
+          // The opposite terminal state rules out this response permanently.
+          if (
+            version === undefined &&
+            s.intent?.operation === intent.operation
+          ) {
+            delete s.journal[label];
+            s.intent = null;
+            persist();
+          }
+          throw new Error(
+            found.state === "Paid"
+              ? "This request was paid. Your decline did not apply."
+              : "This request was declined. Your approval did not apply.",
+          );
+        }
         return found.state === expected;
       };
       // The entry proves the effect, even when node history no longer has the transaction.

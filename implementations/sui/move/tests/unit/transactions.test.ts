@@ -1,6 +1,9 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { Transaction, TransactionDataBuilder } from "@mysten/sui/transactions";
 import { TransactionError } from "@mysten/sui/client";
+import { bcs } from "@mysten/sui/bcs";
+import { payments, readContacts } from "../../src/chain/payments";
+import { hasContact } from "../../scripts/directory";
 import { normalizeSuiAddress } from "@mysten/sui/utils";
 import { newSession, signerFor, accountFor } from "../../src/chain/session";
 import type { Deployment } from "../../src/chain/config";
@@ -13,6 +16,10 @@ import {
 } from "../../src/chain/transactions";
 
 const client = vi.hoisted(() => ({
+  simulateTransaction: vi.fn(),
+  getChainIdentifier: vi.fn(),
+  getObject: vi.fn(),
+  stateService: { getCoinInfo: vi.fn() },
   getTransaction: vi.fn(),
   executeTransaction: vi.fn(),
   waitForTransaction: vi.fn(),
@@ -130,14 +137,14 @@ it("without a state check, requires retained history before declaring expiry", a
   expect(s.journal.payment).toBeDefined();
   expect(client.executeTransaction).not.toHaveBeenCalled();
 });
-it("checks absence again after expiry before releasing evidence", async () => {
+it("keeps evidence even after two absent digest reads without state proof", async () => {
   const s = await saved();
   at(3n);
   await expect(
     transact(config, s, vi.fn(), () => {}, "payment", vi.fn()),
-  ).rejects.toBeInstanceOf(ExpiredTransaction);
+  ).rejects.toBeInstanceOf(UnknownOutcome);
   expect(client.getTransaction).toHaveBeenCalledTimes(2);
-  expect(s.journal.payment).toBeUndefined();
+  expect(s.journal.payment?.confirmed).toBe(false);
 });
 it("keeps a transaction whose effect is on chain when history no longer has it", async () => {
   const s = await saved();
@@ -183,6 +190,185 @@ it("keeps the transaction unconfirmed when the state read fails", async () => {
   ).rejects.toBeInstanceOf(UnknownOutcome);
   expect(s.journal.payment!.confirmed).toBe(false);
 });
+function simulation(epoch: string | null, ...values: Uint8Array[]) {
+  return {
+    $kind: "Transaction",
+    Transaction: { epoch },
+    commandResults: values.map((bcs) => ({ returnValues: [{ bcs }] })),
+  };
+}
+
+function mockDeployment() {
+  client.getChainIdentifier.mockResolvedValue(config);
+  client.getObject.mockImplementation(async ({ objectId }) => ({
+    object:
+      objectId === config.package
+        ? { digest: config.packageDigest }
+        : {
+            type: `${config.package}::paymvc::App<${config.package}::credits::CREDITS>`,
+            owner: { $kind: "Shared" },
+          },
+  }));
+  client.stateService.getCoinInfo.mockResolvedValue({
+    response: { metadata: { decimals: 0, metadataCapState: 3 } },
+  });
+}
+function encodedEntry(from: string, to: string, kind: number, state: number) {
+  // Some(Entry) for operation 0x11…11, amount 1.
+  return bcs
+    .tuple([
+      bcs.u8(),
+      bcs.Address,
+      bcs.Address,
+      bcs.byteVector(),
+      bcs.u64(),
+      bcs.u8(),
+      bcs.u8(),
+    ])
+    .serialize([1, from, to, new Uint8Array(32).fill(17), 1n, kind, state])
+    .toBytes();
+}
+
+it.each([
+  ["approve", 2, "declined"],
+  ["decline", 1, "paid"],
+] as const)(
+  "does not retry %s after the opposite response commits",
+  async (action, state, expected) => {
+    mockDeployment();
+    const s = await saved();
+    const recipient = normalizeSuiAddress("3");
+    const intent = {
+      action,
+      recipient,
+      amount: "1",
+      id: `${recipient}:${"1".repeat(64)}`,
+      operation: "2".repeat(64),
+    };
+    s.intent = intent;
+    s.journal[`${intent.operation}:${action}`] = s.journal.payment!;
+    delete s.journal.payment;
+    client.simulateTransaction.mockResolvedValueOnce(
+      simulation("3", encodedEntry(recipient, accountFor(s).address, 1, state)),
+    );
+    const persist = vi.fn();
+    await expect(
+      payments(config, s, persist, vi.fn()).execute(intent),
+    ).rejects.toThrow(`was ${expected}`);
+    expect(s.intent).toBeNull();
+    expect(s.journal).toEqual({});
+    expect(persist).toHaveBeenCalledOnce();
+    expect(client.executeTransaction).not.toHaveBeenCalled();
+  },
+);
+
+it.each(["2", null, "3"])(
+  "checks the payment simulation epoch (%s) before releasing signed evidence",
+  async (epoch) => {
+    const s = await saved();
+    const intent = {
+      action: "send",
+      amount: "1",
+      operation: "1".repeat(64),
+      recipient: normalizeSuiAddress("3"),
+      id: "",
+    } as const;
+    const label = `${intent.operation}:send`;
+    s.journal[label] = s.journal.payment!;
+    delete s.journal.payment;
+    const evidence = { ...s.journal[label] };
+    at(3n);
+    mockDeployment();
+    const missing = Uint8Array.of(0);
+    const member = Uint8Array.of(1);
+    client.simulateTransaction
+      .mockResolvedValueOnce(simulation("2", missing))
+      .mockResolvedValueOnce(simulation("2", member, member))
+      .mockResolvedValueOnce(simulation(epoch, missing));
+    const app = payments(config, s, vi.fn(), vi.fn());
+    await expect(app.execute(intent)).rejects.toBeInstanceOf(
+      epoch === "3" ? ExpiredTransaction : UnknownOutcome,
+    );
+    expect(client.simulateTransaction.mock.calls[2]![0].include.effects).toBe(
+      true,
+    );
+    expect(client.executeTransaction).not.toHaveBeenCalled();
+    if (epoch === "3") {
+      expect(s.journal[label]).toBeUndefined();
+    } else {
+      expect(s.journal[label]).toEqual(evidence);
+      // The payment landed at the boundary. A current read finds its durable entry.
+      const entry = encodedEntry(accountFor(s).address, intent.recipient, 0, 1);
+      client.simulateTransaction.mockResolvedValueOnce(simulation("3", entry));
+      await app.execute(intent);
+      expect(s.journal[label]).toEqual({ ...evidence, confirmed: true });
+      expect(client.executeTransaction).not.toHaveBeenCalled();
+    }
+  },
+);
+
+function directoryPage(directory: string[], start: number) {
+  client.simulateTransaction.mockResolvedValueOnce(
+    simulation(
+      "3",
+      bcs.u64().serialize(directory.length).toBytes(),
+      bcs
+        .vector(bcs.Address)
+        .serialize(directory.slice(start, start + 6))
+        .toBytes(),
+    ),
+  );
+}
+it.each([5, 10])(
+  "consumes self after %i contacts without skipping a new registration",
+  async (n) => {
+    const s = newSession(config);
+    const others = Array.from({ length: n }, (_, i) =>
+      normalizeSuiAddress(String(i + 1)),
+    );
+    const directory = [...others, accountFor(s).address];
+    const start = n - 5;
+    if (start) {
+      directoryPage(directory, 0);
+      expect((await readContacts(config, s, 0n)).next).toBe(BigInt(start));
+    }
+    directoryPage(directory, start);
+    expect(await readContacts(config, s, BigInt(start))).toEqual({
+      addresses: others.slice(-5),
+      next: undefined,
+    });
+    const newcomer = normalizeSuiAddress("99");
+    directory.push(newcomer);
+    directoryPage(directory, start);
+    const page = await readContacts(config, s, BigInt(start));
+    expect(page.next).toBe(BigInt(n + 1));
+    directoryPage(directory, n + 1);
+    expect(await readContacts(config, s, page.next!)).toEqual({
+      addresses: [newcomer],
+      next: undefined,
+    });
+  },
+);
+it("finds both live users after seven existing registrations", async () => {
+  const a = newSession(config),
+    b = newSession(config);
+  const directory = [
+    ...Array.from({ length: 7 }, (_, i) => normalizeSuiAddress(String(i + 1))),
+    accountFor(a).address,
+    accountFor(b).address,
+  ];
+  for (const [user, other] of [
+    [a, b],
+    [b, a],
+  ] as const) {
+    directoryPage(directory, 0);
+    directoryPage(directory, 5);
+    expect(await hasContact(config, user, accountFor(other).address)).toBe(
+      true,
+    );
+  }
+});
+
 it("accepts a transaction found at the expiry boundary", async () => {
   const s = await saved();
   at(3n);

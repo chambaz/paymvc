@@ -14,7 +14,7 @@ vi.mock("../../src/chain/config", async (original) => ({
 const { verifyDeployment } = await import("../../src/chain/payments");
 
 let id = 0;
-/** A deployment with its own app ID, so no earlier check is cached. */
+/** A fresh deployment record. */
 function deployment(): Deployment {
   id++;
   return {
@@ -52,6 +52,13 @@ beforeEach(() => {
 
 it("accepts the published package, app, and registered zero-decimal coin", async () => {
   await expect(verifyDeployment(deployment())).resolves.toBeUndefined();
+});
+it("checks replacement package identity even with the same App ID", async () => {
+  const current = deployment();
+  await verifyDeployment(current);
+  await expect(
+    verifyDeployment({ ...current, package: normalizeSuiAddress("2") }),
+  ).rejects.toThrow("Deployment verification failed");
 });
 it("rejects a coin with decimals or with metadata that can still change", async () => {
   coin(9, 3);

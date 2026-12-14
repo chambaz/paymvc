@@ -75,17 +75,17 @@ const c = parseDeployment({
 const peer = Keypair.random().publicKey();
 let session: Session;
 const operation = operationId();
-const scEntry = (from: string, to: string) =>
+const scEntry = (from: string, to: string, kind = "Transfer", state = "Paid") =>
   xdr.ScVal.scvMap(
     [
       ["amount", nativeToScVal(7n, { type: "i128" })],
       ["from", new Address(from).toScVal()],
-      ["kind", xdr.ScVal.scvVec([xdr.ScVal.scvSymbol("Transfer")])],
+      ["kind", xdr.ScVal.scvVec([xdr.ScVal.scvSymbol(kind)])],
       [
         "operation",
         nativeToScVal(Buffer.from(operation, "hex"), { type: "bytes" }),
       ],
-      ["state", xdr.ScVal.scvVec([xdr.ScVal.scvSymbol("Paid")])],
+      ["state", xdr.ScVal.scvVec([xdr.ScVal.scvSymbol(state)])],
       ["to", new Address(to).toScVal()],
     ].map(
       ([key, val]) =>
@@ -120,7 +120,7 @@ it("pays at least the minimum fee and at most 0.01 XLM", () => {
   expect(inclusionFee("not a number")).toBe("10000");
 });
 
-it("confirms a saved payment from its entry when RPC history no longer has it", async () => {
+it("confirms only a matching saved payment when RPC history no longer has it", async () => {
   const owner = accountFor(session).address;
   session.journal[operation] = {
     raw: "saved",
@@ -135,18 +135,100 @@ it("confirms a saved payment from its entry when RPC history no longer has it", 
     if (method === "decimals") return nativeToScVal(0, { type: "u32" });
     throw new Error(`Unexpected read ${contract} ${method}`);
   });
-  await payments(c, session, persist, () => {}).execute({
-    action: "send",
+  const app = payments(c, session, persist, () => {});
+  const intent = {
+    action: "send" as const,
     recipient: peer,
     amount: "7",
     id: "",
     operation,
-  });
+  };
+  await expect(app.execute({ ...intent, amount: "8" })).rejects.toThrow(
+    "does not match",
+  );
+  expect(session.journal[operation]!.confirmed).toBe(false);
+  expect(persist).not.toHaveBeenCalled();
+  await app.execute(intent);
   // The entry proves the effect, so nothing is rebroadcast or signed again.
   expect(mocks.transact).not.toHaveBeenCalled();
   expect(session.journal[operation]!.confirmed).toBe(true);
   expect(persist).toHaveBeenCalled();
 });
+
+it.each([
+  ["approve", "Declined"],
+  ["decline", "Paid"],
+] as const)(
+  "releases a saved %s when the opposite response won",
+  async (action, state) => {
+    const owner = accountFor(session).address;
+    const label = operationId();
+    session.journal[label] = {
+      raw: "saved",
+      hash: "1".repeat(64),
+      preparedLedger: 10,
+      confirmed: false,
+    };
+    session.intent = {
+      action,
+      recipient: peer,
+      amount: "7",
+      id: `${peer}:${operation}`,
+      operation: label,
+    };
+    mocks.read.mockImplementation(async (_c, _source, _contract, method) => {
+      if (method === "token") return new Address(c.token).toScVal();
+      if (method === "decimals") return nativeToScVal(0, { type: "u32" });
+      return scEntry(peer, owner, "Request", state);
+    });
+    const persist = vi.fn();
+    await expect(
+      payments(c, session, persist, () => {}).execute(session.intent),
+    ).rejects.toThrow(`already ${state}`);
+    expect(session.intent).toBeNull();
+    expect(session.journal[label]).toBeUndefined();
+    expect(persist).toHaveBeenCalled();
+    expect(mocks.transact).not.toHaveBeenCalled();
+  },
+);
+
+it.each([5, 10])(
+  "consumes self after %i contacts without skipping a concurrent registration",
+  async (size) => {
+    const others = Array.from({ length: size }, () =>
+      Keypair.random().publicKey(),
+    );
+    const members = [...others, accountFor(session).address];
+    const newcomer = Keypair.random().publicKey();
+    let append = false;
+    mocks.read.mockImplementation(
+      async (_c, _source, _contract, method, args) => {
+        if (method === "profile_count")
+          return nativeToScVal(BigInt(members.length), { type: "u64" });
+        const start = Number(args[0].value);
+        const page = members.slice(start, start + args[1].value);
+        if (append) {
+          members.push(newcomer);
+          append = false;
+        }
+        return xdr.ScVal.scvVec(page.map((a) => new Address(a).toScVal()));
+      },
+    );
+    const start = size === 5 ? 0n : (await readContacts(c, session, 0n)).next!;
+    expect(start).toBe(BigInt(size - 5));
+    expect(await readContacts(c, session, start)).toEqual({
+      addresses: others.slice(-5),
+      next: undefined,
+    });
+    append = true;
+    const page = await readContacts(c, session, start);
+    expect(page.next).toBe(BigInt(size + 1));
+    expect(await readContacts(c, session, page.next!)).toEqual({
+      addresses: [newcomer],
+      next: undefined,
+    });
+  },
+);
 
 it("offers more contacts when a full page arrives after a stale count", async () => {
   const addresses = Array.from({ length: 6 }, () =>
@@ -229,6 +311,9 @@ describe("deployment verification", () => {
     const d = fresh();
     reads(d.token, 0);
     await expect(verifyDeployment(d)).resolves.toBeUndefined();
+    await expect(
+      verifyDeployment({ ...d, tokenHash: "1".repeat(64) }),
+    ).rejects.toThrow("Deployment verification failed");
   });
   it("rejects other contract code", async () => {
     const d = fresh();

@@ -56,14 +56,17 @@
         "operation_ids_of_the_wrong_length_are_rejected"
       ],
       "C17": [
+        "only_the_requester_can_create_a_request",
         "failed_approval_remains_pending_and_terminal_state_cannot_change",
         "decline_moves_no_credits_and_works_with_an_empty_balance"
       ],
       "C18": [
+        "approval_requires_the_payer_to_authorize_the_nested_transfer",
         "every_canonical_error",
         "another_signer_cannot_send_approve_or_decline_for_the_payer"
       ],
       "C19": [
+        "approval_requires_the_payer_to_authorize_the_nested_transfer",
         "canonical_scenario_uses_real_balances_and_keeps_request_position",
         "failed_approval_remains_pending_and_terminal_state_cannot_change"
       ],
@@ -88,6 +91,7 @@
       ],
       "C28": ["activity_cursor_is_stable_when_a_record_lands_between_pages"],
       "C29": [
+        "entry_lookup_is_absent_then_present",
         "canonical_scenario_uses_real_balances_and_keeps_request_position"
       ]
     },
@@ -99,6 +103,7 @@
       "every_write_extends_the_instance_lifetime": "Soroban state archival: every write extends the contract instance TTL.",
       "payments_keep_both_profiles_and_their_records_live": "Soroban state archival: a payment extends the TTL of both profiles, their directory entries, and the records it writes.",
       "an_archived_profile_cannot_register_again": "Soroban state archival: an archived profile is restored, not read as absent, so it cannot register again.",
+      "an_archived_request_can_be_paid_only_once": "Approval restores an archived request, balances and activity without a second settlement.",
       "allowance_is_consumed_and_expires_after_its_last_ledger": "SEP-41 allowances are in temporary storage and expire after the approved ledger.",
       "approval_and_delegated_spending_require_authorization": "SEP-41 allowances: approve, transfer_from, and burn_from need the right signer.",
       "failed_delegated_transfer_does_not_consume_allowance": "SEP-41 allowances: a failed transfer_from leaves the allowance unchanged.",
