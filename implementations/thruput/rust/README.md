@@ -39,7 +39,7 @@ Chain code is in `src/chain/`:
 - `transactions.ts`: atomic wallet batches, signing, saved signed bytes, receipt reconciliation, and expiry checks.
 - `payments.ts`: deployment checks, registration, payments, requests, and contact, balance, and activity reads.
 
-`src/app.tsx` maps chain data to the shared view. `scripts/deploy.ts` manages the deployment record. `src/chain/deploy.ts` builds, signs and reconciles each contract deployment with the TypeScript SDK.
+`../../../frontend/src/app.tsx` maps chain data to the shared view. `scripts/deploy.ts` manages the deployment record. `src/chain/deploy.ts` builds, signs and reconciles each contract deployment with the TypeScript SDK.
 
 ### Contract interface
 

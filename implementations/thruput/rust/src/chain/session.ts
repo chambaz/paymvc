@@ -39,11 +39,8 @@ const schema = z.object({
 });
 export type Session = z.infer<typeof schema>;
 export type Intent = z.infer<typeof intentSchema>;
-export function parseAmount(input: string) {
-  if (!/^[1-9]\d{0,6}$/.test(input) || BigInt(input) > 1_000_000n)
-    throw new Error("Enter a whole amount from 1 to 1,000,000.");
-  return BigInt(input);
-}
+import { parseAmount } from "@paymvc/frontend/amount";
+export { parseAmount };
 export const operationId = () =>
   toHex0x(crypto.getRandomValues(new Uint8Array(32)));
 /** A new 32-byte Ed25519 seed. It is the wallet's private key. */

@@ -4,7 +4,7 @@
   "framework": "Rust SDK",
   "specVersion": "1.0.0-draft.2",
   "status": "development",
-  "frontend": "src",
+  "frontend": "../../../frontend",
   "deployment": "public/deployment.json",
   "hostedUrl": "https://thruput.paymvc.com",
   "commands": {
