@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { checkProof } from "./proof.mjs";
+import { validateEvidence } from "./validate.ts";
 
 function fixture(path) {
   const evidence = JSON.parse(
@@ -10,6 +11,13 @@ function fixture(path) {
   const { network, deployment } = evidence;
   return { ...evidence, chain: { ...evidence.chain, network, deployment } };
 }
+
+test("a browser result cannot replace a chain run", () => {
+  const evidence = fixture("ethereum/foundry/evidence/ethereum");
+  validateEvidence(evidence);
+  for (const chain of evidence.browser)
+    assert.throws(() => validateEvidence({ ...evidence, chain }), /viewport/);
+});
 
 test("a release run belongs to one network and deployment", () => {
   const ethereum = fixture("ethereum/foundry/evidence/ethereum");
