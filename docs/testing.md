@@ -146,9 +146,13 @@ Each implementation commits one evidence file per public network: `evidence/<net
 - `chain`: the result of `npm run test:live`
 - `browser`: one result per viewport from `npm run test:live:browser`
 
-Each result records the tested commit (`revision`), the date, the final balances and activity counts of users A and B, and the transaction hashes in scenario order. A pass ends at 85 and 115 credits with four activity rows each.
+Each result records the network, deployment, tested commit (`revision`), date, final balances and activity counts of users A and B, and transaction hashes in scenario order. Each release run must match the file's network and deployment. A pass ends at 85 and 115 credits with four activity rows each.
 
 Run live tests from a clean working tree, so that `revision` is the code that was tested. A new run replaces the old result; Git keeps the history. Evidence never contains keys, signed transactions, browser profiles, or traces.
+
+Each chain run prints an ID and uses new wallets. Install `flock` (part of `util-linux`) to prevent two processes from using the same run. To continue an interrupted run, use `RESUME_RUN=<id> npm run test:live` with the same clean revision, deployment and network options. Never resume a completed run. Browser runs use fresh contexts. Local runs and changes anywhere in the repository outside `implementations/*/*/evidence/*.json` keep results private.
+
+For a release, run `node conformance/verify.mjs --release <full-tested-SHA>` at the repository root. All destinations must have passed the chain and both browser runs on that revision. Only evidence files can differ from the tested code. The writers check transaction outcomes on the network. The offline verifier checks identity, ordered steps, native identifier formats and reuse. Without `--release`, it checks historical evidence and allows a development manifest marked `awaitingFirstRun` to omit its first evidence file.
 
 ## Activity reads
 
@@ -158,7 +162,8 @@ revisit resolved requests too: confirmation can precede finality. An EVM block
 hash mismatch invalidates the retained pages.
 
 Fill small gaps immediately. With 200 or more arrivals, publish the new head
-first, then restore one older page per refresh until the old range is visible.
+first, then restore one older page per refresh. Keep at most 200 arrivals
+beyond the pages the user requested. Load more retrieves older rows.
 This read has a separate budget so pending requests still update.
 
 On Anvil with one request per block and 1,000 loaded rows, reading all 20 pages

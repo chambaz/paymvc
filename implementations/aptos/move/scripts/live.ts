@@ -1,13 +1,8 @@
+import { beginRun } from "../../../../conformance/live-run";
 import assert from "node:assert/strict";
 import { failureText, writeEvidence } from "./evidence";
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  writeFileSync,
-  renameSync,
-} from "node:fs";
-import { parseDeployment, server } from "../src/chain/config";
+import { existsSync, readFileSync, writeFileSync, renameSync } from "node:fs";
+import { deploymentKey, parseDeployment, server } from "../src/chain/config";
 import {
   newSession,
   accountFor,
@@ -29,8 +24,8 @@ const c = parseDeployment(
   local ? undefined : process.env.VITE_RPC_URL,
   local ? undefined : process.env.VITE_APTOS_API_KEY,
 );
-const dir = `.local/live-${c.publishHash}`;
-mkdirSync(dir, { recursive: true, mode: 0o700 });
+const live = beginRun(deploymentKey(c));
+const dir = live.dir;
 function save(path: string, value: unknown) {
   writeFileSync(`${path}.tmp`, JSON.stringify(value), { mode: 0o600 });
   renameSync(`${path}.tmp`, path);
@@ -98,7 +93,7 @@ async function scenario() {
                 function: "0x1::aptos_account::transfer",
                 functionArguments: [
                   accountFor(users[user]).address,
-                  30_000_000n,
+                  20_000_000n,
                 ],
               },
               options: { maxGasAmount: MAX_GAS_AMOUNT },
@@ -198,12 +193,13 @@ const [a, b] = await Promise.all([
 ]).catch((error: unknown) => {
   throw failure ?? error;
 });
-writeEvidence(c, local, {
+await writeEvidence(c, local, {
   result: failure ? "failed" : "passed",
   ...(failure ? { failure: failureText(failure) } : {}),
   balances: { a: a.balance.toString(), b: b.balance.toString() },
   activity: { a: Number(a.count), b: Number(b.count) },
   transactions,
 });
+if (!failure) live.finish();
 if (failure) throw failure;
 console.log("Canonical balances 85/115, four activity records each.");

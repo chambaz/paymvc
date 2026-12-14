@@ -57,9 +57,13 @@ async function fund(address: string): Promise<string[]> {
     );
     if (!response.ok) throw new Error("Local funding failed.");
     const hashes = (await response.json()) as string[];
-    for (const hash of hashes)
-      await server(c).waitForTransaction({ transactionHash: hash });
-    return hashes;
+    // The local faucet can omit the 0x prefix. Record the canonical node hash.
+    const receipts = await Promise.all(
+      hashes.map((hash) =>
+        server(c).waitForTransaction({ transactionHash: hash }),
+      ),
+    );
+    return receipts.map((receipt) => receipt.hash);
   }
   // The funder always signs with the current deployer. Only its journal is
   // saved, per deployment, so a redeploy never reuses an old signer.
@@ -85,7 +89,7 @@ async function fund(address: string): Promise<string[]> {
         sender: accountFor(s).address,
         data: {
           function: "0x1::aptos_account::transfer",
-          functionArguments: [address, 30000000n],
+          functionArguments: [address, 20000000n],
         },
         options: { maxGasAmount: MAX_GAS_AMOUNT },
       }),
@@ -153,7 +157,7 @@ test("canonical independent-user scenario, external transfer, reload, and reset"
   let pending = "";
   let failure: unknown;
   try {
-    await canonicalScenario({
+    await canonicalScenario(pages, {
       start: async (user) => {
         const created = await start(pages[user]);
         addresses[user] = created.address;
@@ -259,7 +263,7 @@ test("canonical independent-user scenario, external transfer, reload, and reset"
         readDashboard(c, sessions.a),
         readDashboard(c, sessions.b),
       ]);
-      writeEvidence(
+      await writeEvidence(
         c,
         !live,
         {
@@ -298,12 +302,31 @@ test("directory pagination and accessible light/dark layout", async ({
   const directory = page.getByRole("region", { name: "Your contacts" });
   const contacts = directory.getByRole("button", { name: /^Send to / });
   await expect(contacts).toHaveCount(5);
-  await directory.getByRole("button", { name: "Load more contacts" }).click();
+  const more = directory.getByRole("button", { name: "Load more contacts" });
+  const views = "**/v1/view*";
+  await page.route(views, (route) => route.abort());
+  await more.click();
+  await expect(directory.getByRole("alert")).toBeVisible();
+  await expect(contacts).toHaveCount(5);
+  await page.unroute(views);
+  const selected = await contacts.first().getAttribute("title");
+  await page.route(views, async (route) => {
+    await expect(page.getByLabel("Recipient address")).toHaveValue(selected!);
+    await route.continue();
+  });
+  await more.click();
+  await contacts.first().click();
+  await expect
+    .poll(() => page.locator('button[aria-label^="Send to "]').count())
+    .toBeGreaterThan(5);
+  await expect(page.getByLabel("Recipient address")).toHaveValue(selected!);
+  await page.keyboard.press("Escape");
+  await page.unroute(views);
   await expect.poll(() => contacts.count()).toBeGreaterThan(5);
   const values = await contacts.evaluateAll((buttons) =>
     buttons.map((button) => button.getAttribute("title")),
   );
-  expect(values).not.toContain(owner);
+  expect(values).not.toContain(owner.address);
   expect(new Set(values).size).toBe(values.length);
   await contacts.last().click();
   await expect(page.getByLabel("Recipient address")).toHaveValue(
@@ -352,6 +375,55 @@ test("lost registration acknowledgement confirms the original transaction", asyn
   ).toBe(true);
 });
 
+test("a new tab reconciles a send after the broadcast reply is lost", async ({
+  page,
+  context,
+}) => {
+  test.skip(live, "Failure injection is local only.");
+  const c = config();
+  const receiver = newSession(c);
+  const address = accountFor(receiver).address;
+  await fund(address);
+  await payments(
+    c,
+    receiver,
+    () => save(".local/lost-send.json", receiver),
+    () => {},
+  ).setup();
+  await start(page);
+  let broadcasts = 0;
+  await context.route("**/v1/transactions", async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    broadcasts++;
+    await route.fetch();
+    await route.abort();
+  });
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Recipient address").fill(address);
+  await dialog.getByLabel("Amount", { exact: true }).fill("7");
+  await dialog.getByRole("button", { name: "Send credits" }).click();
+  await expect(
+    dialog.getByRole("button", { name: "Recheck original operation" }),
+  ).toBeVisible();
+  await expect
+    .poll(async () => (await readDashboard(c, receiver)).balance)
+    .toBe(107n);
+  const next = await context.newPage();
+  await page.close();
+  await next.goto("/");
+  await next.reload();
+  await next
+    .getByRole("button", { name: "Recheck original operation" })
+    .click();
+  await expect(next.getByTestId("balance")).toHaveText("93");
+  await expect(
+    next.getByRole("button", { name: "Send", exact: true }),
+  ).toBeEnabled();
+  expect(broadcasts).toBe(1);
+  expect((await readDashboard(c, receiver)).count).toBe(1n);
+});
+
 test("second tab cannot write and private files cannot be served", async ({
   page,
   context,
@@ -388,27 +460,93 @@ test("concurrent registrations and payments to one account all land", async () =
   await Promise.all(sessions.map((s) => fund(accountFor(s).address)));
   await Promise.all(sessions.map((s) => app(s).setup()));
   const [recipient, ...payers] = sessions;
-  await Promise.all(
-    payers.map((s) => {
+  const to = accountFor(recipient!).address;
+  const rows = await Promise.all(
+    payers.map(async (s) => {
+      const from = accountFor(s).address;
       const operation = operationId();
-      return app(s).execute({
+      const id = entryId(from, operation);
+      await app(s).execute({
         action: "send",
-        recipient: accountFor(recipient!).address,
+        recipient: to,
         amount: "1",
-        id: entryId(accountFor(s).address, operation),
+        id,
         operation,
       });
+      return {
+        id,
+        from,
+        to,
+        operation,
+        amount: 1n,
+        kind: "Transfer",
+        state: "Paid",
+      };
     }),
   );
   const dashboard = await readDashboard(c, recipient!);
   expect(dashboard.balance).toBe(103n);
   expect(dashboard.count).toBe(3n);
-  for (const s of payers) {
+  expect(dashboard.entries).toHaveLength(rows.length);
+  expect(dashboard.entries).toEqual(expect.arrayContaining(rows));
+  for (const [index, s] of payers.entries()) {
     expect(await view(c, "paymvc::registered", [accountFor(s).address])).toBe(
       true,
     );
-    expect((await readDashboard(c, s)).balance).toBe(99n);
+    expect(await readDashboard(c, s)).toEqual({
+      balance: 99n,
+      count: 1n,
+      entries: [rows[index]],
+    });
   }
+});
+
+test("unrelated sends keep exact independent balances and histories", async () => {
+  test.skip(live, "Additional wallets use the local faucet.");
+  const c = config();
+  const pairs = [1n, 2n].map((amount) => ({
+    amount,
+    payer: newSession(c),
+    recipient: newSession(c),
+    operation: operationId(),
+  }));
+  const app = (s: Session) =>
+    payments(
+      c,
+      s,
+      () => save(`.local/pair-${accountFor(s).address}.json`, s),
+      () => {},
+    );
+  const users = pairs.flatMap(({ payer, recipient }) => [payer, recipient]);
+  await Promise.all(users.map((s) => fund(accountFor(s).address)));
+  await Promise.all(users.map((s) => app(s).setup()));
+  await Promise.all(
+    pairs.map(async ({ payer, recipient, operation, amount }) => {
+      const from = accountFor(payer).address,
+        to = accountFor(recipient).address;
+      const id = entryId(from, operation);
+      await app(payer).execute({
+        action: "send",
+        amount: String(amount),
+        recipient: to,
+        id,
+        operation,
+      });
+      const entries = [
+        { id, from, to, operation, amount, kind: "Transfer", state: "Paid" },
+      ];
+      expect(await readDashboard(c, payer)).toEqual({
+        balance: 100n - amount,
+        count: 1n,
+        entries,
+      });
+      expect(await readDashboard(c, recipient)).toEqual({
+        balance: 100n + amount,
+        count: 1n,
+        entries,
+      });
+    }),
+  );
 });
 
 test("failed payments roll back state and competing resolutions settle once", async () => {
@@ -423,21 +561,35 @@ test("failed payments roll back state and competing resolutions settle once", as
     await payments(c, s, persist(s), () => {}).setup();
   }
   const op = (n: number) => n.toString(16).padStart(64, "0");
-  const submit = (
+  const submit = async (
     s: Session,
     label: string,
     name: string,
     args: (string | bigint | Uint8Array)[],
-  ) =>
-    transact(
+    expectedAbort?: string,
+  ) => {
+    let hash: string | undefined;
+    const attempt = transact(
       c,
       s,
-      persist(s),
+      () => {
+        persist(s)();
+        hash ??= s.journal[label]?.hash;
+      },
       () => {},
       label,
       // Unchecked, so that the failures land on chain and prove the rollback.
       (ledger) => buildRaw(c, s, ledger, name, args),
     );
+    if (!expectedAbort) return attempt;
+    await expect(attempt).rejects.toBeInstanceOf(RevertedTransaction);
+    const receipt = await server(c).waitForTransaction({
+      transactionHash: hash!,
+      options: { checkSuccess: false },
+    });
+    expect(receipt.success).toBe(false);
+    expect(receipt.vm_status).toContain(expectedAbort);
+  };
   const requester = accountFor(a).address;
   // The app's own builder refuses the same overspend before signing.
   await expect(
@@ -477,6 +629,39 @@ test("failed payments roll back state and competing resolutions settle once", as
     1n,
     operationBytes(op(2)),
   ]);
+  const state = () => Promise.all([readDashboard(c, a), readDashboard(c, b)]);
+  const beforeReplay = await state();
+  expect(beforeReplay.map((d) => d.balance)).toEqual([99n, 101n]);
+  for (const dashboard of beforeReplay)
+    expect(dashboard).toMatchObject({
+      count: 2n,
+      entries: [
+        { id: entryId(requester, op(2)), state: "Paid", amount: 1n },
+        { id: entryId(requester, op(1)), state: "Pending", amount: 101n },
+      ],
+    });
+  const count = await view(c, "paymvc::profile_count");
+  await submit(
+    a,
+    "duplicate-registration",
+    "register",
+    [],
+    "E_ALREADY_REGISTERED",
+  );
+  expect(await view(c, "paymvc::profile_count")).toEqual(count);
+  expect(await view(c, "paymvc::registered", [requester])).toBe(true);
+  expect(await state()).toEqual(beforeReplay);
+  await submit(
+    a,
+    "duplicate-send",
+    "send",
+    [accountFor(b).address, 1n, operationBytes(op(2))],
+    "E_OPERATION_USED",
+  );
+  expect(await state()).toEqual(beforeReplay);
+  expect(await readEntry(c, requester, op(2))).toEqual(
+    beforeReplay[0].entries[0],
+  );
   // Separate signed sequence numbers race to resolve the same pending request.
   const client = server(c);
   const account = await client.getAccountInfo({

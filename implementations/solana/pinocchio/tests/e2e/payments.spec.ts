@@ -8,9 +8,22 @@ import {
   pda,
   rpc,
 } from "../../src/chain/config";
-import { fetchDirectory } from "../../src/chain/generated";
-import { newSession, operationId } from "../../src/chain/session";
-import { payments, entryAddress, readAccount } from "../../src/chain/payments";
+import { fetchDirectory, Kind, State } from "../../src/chain/generated";
+import {
+  newSession,
+  operationId,
+  type Session,
+  type Intent,
+} from "../../src/chain/session";
+import {
+  payments,
+  entryAddress,
+  readAccount,
+  readDashboard,
+  profileAddress,
+  tokenAddress,
+  membersAddress,
+} from "../../src/chain/payments";
 import { canonicalScenario } from "../../../../../conformance/scenario";
 import {
   browserScenario,
@@ -65,11 +78,92 @@ test("canonical independent-user scenario and external SPL balance", async ({
       a: await contexts.a.newPage(),
       b: await contexts.b.newPage(),
     };
-    await canonicalScenario(browserScenario(c, pages, fund).driver);
+    await canonicalScenario(pages, browserScenario(c, pages, fund).driver);
   } finally {
     await contexts.a.close();
     await contexts.b.close();
   }
+});
+test("prefunded profile, token account and entry still allow registration and payment", async () => {
+  const recipient = await contact();
+  const session = await newSession(c);
+  const owner = address(session.key.address);
+  const operation = operationId();
+  for (const key of [
+    owner,
+    await profileAddress(c, owner),
+    await tokenAddress(c, owner),
+    await entryAddress(c, owner, operation),
+  ])
+    await fund(key);
+  const app = payments(
+    c,
+    session,
+    () => {},
+    () => {},
+  );
+  await app.setup();
+  await app.execute({
+    action: "send",
+    recipient,
+    amount: "5",
+    operation,
+    id: "",
+  });
+  expect((await readAccount(c, owner)).balance).toBe(95n);
+  expect((await readAccount(c, address(recipient))).balance).toBe(105n);
+});
+test("a reload after broadcast recovers registration, requests and both responses", async () => {
+  // Simulate a crash before the confirmed journal can be written. Reopen only the
+  // previous durable snapshot, whose signed bytes have already reached the validator.
+  async function interrupt(session: Session, intent?: Intent) {
+    const label = intent?.operation ?? "register";
+    let saved: Session | undefined;
+    const run = (working: Session, persist: () => void) => {
+      const app = payments(c, working, persist, () => {});
+      return intent ? app.execute(intent) : app.setup();
+    };
+    const persist = () => {
+      if (session.journal[label]?.confirmed) throw new Error("interrupted");
+      saved = structuredClone(session);
+    };
+    await expect(run(session, persist)).rejects.toThrow("interrupted");
+    if (!saved || saved.journal[label]?.confirmed !== false)
+      throw new Error("Missing pre-broadcast record");
+    const original = saved.journal[label]!.hash;
+    const restored = saved;
+    await run(restored, () => {});
+    expect(restored.journal[label]?.hash).toBe(original);
+    return restored;
+  }
+  let a = await newSession(c),
+    b = await newSession(c);
+  await fund(a.key.address);
+  await fund(b.key.address);
+  a = await interrupt(a);
+  b = await interrupt(b);
+  for (const action of ["approve", "decline"] as const) {
+    const operation = operationId();
+    a = await interrupt(a, {
+      action: "request",
+      recipient: b.key.address,
+      id: "",
+      operation,
+      amount: "7",
+    });
+    b = await interrupt(b, {
+      action,
+      recipient: a.key.address,
+      id: await entryAddress(c, address(a.key.address), operation),
+      operation: operationId(),
+      amount: "7",
+    });
+  }
+  const sent = await readDashboard(c, a);
+  const received = await readDashboard(c, b);
+  expect([sent.balance, received.balance]).toEqual([107n, 93n]);
+  expect(sent.entries).toHaveLength(2);
+  expect(received.entries).toEqual(sent.entries);
 });
 test("directory pages omit self and contacts fill the recipient", async ({
   page,
@@ -79,7 +173,22 @@ test("directory pages omit self and contacts fill the recipient", async ({
   const directory = page.getByRole("region", { name: "Your contacts" });
   const contacts = directory.getByRole("button", { name: /^Send to / });
   await expect(contacts).toHaveCount(5);
-  await directory.getByRole("button", { name: "Load more contacts" }).click();
+  const more = directory.getByRole("button", { name: "Load more contacts" });
+  const members = await membersAddress(c, 0n);
+  await page.route(c.rpcUrl, (route) => {
+    const body = route.request().postDataJSON();
+    return body.method === "getMultipleAccounts" &&
+      body.params[0].includes(members)
+      ? route.abort()
+      : route.continue();
+  });
+  await more.click();
+  await expect(
+    directory.getByText(/Contacts could not be refreshed/),
+  ).toBeVisible();
+  await expect(contacts).toHaveCount(5);
+  await page.unrouteAll({ behavior: "wait" });
+  await more.click();
   await expect.poll(() => contacts.count()).toBeGreaterThan(5);
   const values = await contacts.evaluateAll((buttons) =>
     buttons.map((button) => button.getAttribute("title")),
@@ -149,8 +258,7 @@ test("rejected registration retries identical saved bytes", async ({
 test("lost payment confirmation rechecks without paying twice", async ({
   page,
 }) => {
-  // Failed status reads keep the client waiting for its full 120 s limit.
-  test.setTimeout(300_000);
+  // Move the browser clock past the confirmation deadline after broadcast.
   const recipient = await contact();
   await start(page);
   let broadcast = false;
@@ -159,6 +267,7 @@ test("lost payment confirmation rechecks without paying twice", async ({
     if (body.method === "sendTransaction") {
       const response = await route.fetch();
       broadcast = true;
+      await page.clock.setFixedTime(Date.now() + 121_000);
       await route.fulfill({ response });
     } else if (broadcast && body.method === "getSignatureStatuses")
       await route.abort();
@@ -172,13 +281,25 @@ test("lost payment confirmation rechecks without paying twice", async ({
     "Outcome unknown",
     { timeout: 150_000 },
   );
-  await page.keyboard.press("Escape");
-  await page.unrouteAll({ behavior: "wait" });
-  await page
-    .getByRole("button", { name: "Recheck original operation", exact: true })
-    .click();
-  await expect(page.getByTestId("balance")).toHaveText("93");
-  await expect(page.getByTestId("activity-row")).toHaveCount(1);
+  const next = await page.context().newPage();
+  await next.goto("/");
+  await expect(next.getByText("Read-only tab")).toBeVisible();
+  await page.close();
+  await expect(next.getByTestId("balance")).toHaveText("93");
+  let sentAgain = false;
+  await next.route(c.rpcUrl, (route) => {
+    const { method } = route.request().postDataJSON();
+    if (method === "sendTransaction") sentAgain = true;
+    return method === "getSignatureStatuses" ? route.abort() : route.continue();
+  });
+  const recheck = next.getByRole("button", {
+    name: "Recheck original operation",
+    exact: true,
+  });
+  await recheck.click();
+  await expect(recheck).toBeHidden();
+  await expect(next.getByTestId("activity-row")).toHaveCount(1);
+  expect(sentAgain).toBe(false);
 });
 test("delayed payment state reconciles automatically", async ({ page }) => {
   const recipient = await contact();
@@ -260,11 +381,7 @@ test("light and dark address-only UI is accessible and fits the viewport", async
   }
 });
 
-// Registrations and payments prepared from the same counts use the same pages, so
-// none fails. Writes to one account take turns on its write lock: the validator
-// queues them instead of rejecting them.
-test("concurrent registrations and payments to one account all land", async () => {
-  test.setTimeout(180_000);
+async function fourWallets() {
   // Earlier tests share this validator's directory. Start the race where four
   // registrations fit in one page, so none crosses a page boundary.
   const directoryCount = async () =>
@@ -274,29 +391,89 @@ test("concurrent registrations and payments to one account all land", async () =
     Array.from({ length: 4 }, () => newSession(c)),
   );
   await Promise.all(sessions.map((s) => fund(s.key.address)));
-  const app = (s: (typeof sessions)[number]) =>
-    payments(
-      c,
-      s,
-      () => {},
-      () => {},
-    );
-  await Promise.all(sessions.map((s) => app(s).setup()));
-  const [recipient, ...payers] = sessions;
   await Promise.all(
-    payers.map((s) =>
-      app(s).execute({
-        action: "send",
-        recipient: recipient!.key.address,
-        amount: "1",
-        id: "",
-        operation: operationId(),
-      }),
+    sessions.map((s) =>
+      payments(
+        c,
+        s,
+        () => {},
+        () => {},
+      ).setup(),
     ),
   );
-  const account = await readAccount(c, address(recipient!.key.address));
-  expect(account.balance).toBe(103n);
-  expect(account.count).toBe(3n);
+  return sessions;
+}
+
+async function send(from: Session, to: Session, amount: bigint) {
+  const operation = operationId();
+  const sender = address(from.key.address);
+  const recipient = address(to.key.address);
+  await payments(
+    c,
+    from,
+    () => {},
+    () => {},
+  ).execute({
+    action: "send",
+    recipient,
+    amount: String(amount),
+    id: "",
+    operation,
+  });
+  return {
+    id: await entryAddress(c, sender, operation),
+    from: sender,
+    to: recipient,
+    amount,
+    kind: Kind.Transfer,
+    state: State.Paid,
+  };
+}
+
+test("two concurrent sends between disjoint pairs have independent balances and histories", async () => {
+  const wallets = await fourWallets();
+  const pairs = [
+    [wallets[0]!, wallets[1]!, 7n],
+    [wallets[2]!, wallets[3]!, 13n],
+  ] as const;
+  const rows = await Promise.all(
+    pairs.map(([from, to, amount]) => send(from, to, amount)),
+  );
+  for (const [index, [from, to, amount]] of pairs.entries()) {
+    expect(await readDashboard(c, from)).toEqual({
+      balance: 100n - amount,
+      count: 1n,
+      canReorganize: true,
+      entries: [rows[index]],
+    });
+    expect(await readDashboard(c, to)).toEqual({
+      balance: 100n + amount,
+      count: 1n,
+      canReorganize: true,
+      entries: [rows[index]],
+    });
+  }
+});
+
+// The shared profile is write-locked. Inclusion order may differ from submission order.
+test("concurrent registrations and payments to one account all land", async () => {
+  const [recipient, ...payers] = await fourWallets();
+  const rows = await Promise.all(
+    payers.map((payer) => send(payer, recipient!, 1n)),
+  );
+  const received = await readDashboard(c, recipient!);
+  expect(received.balance).toBe(103n);
+  expect(received.count).toBe(3n);
+  expect(received.entries).toHaveLength(3);
+  expect(received.entries).toEqual(expect.arrayContaining(rows));
+  for (const [index, payer] of payers.entries()) {
+    expect(await readDashboard(c, payer)).toEqual({
+      balance: 99n,
+      count: 1n,
+      canReorganize: true,
+      entries: [rows[index]],
+    });
+  }
 });
 
 test("storage failure stops before funding", async ({ page }) => {

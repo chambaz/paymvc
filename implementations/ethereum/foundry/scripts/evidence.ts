@@ -1,9 +1,10 @@
+import { verifySource } from "../../../../conformance/live-run";
 import { validateEvidence } from "../../../../conformance/validate";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import { dirname, join } from "node:path";
-import type { Deployment } from "../src/chain/config";
+import { type Deployment, publicClient } from "../src/chain/config";
 
 export type Viewport = "desktop" | "mobile";
 export type Step = { step: string; hash: string };
@@ -14,6 +15,8 @@ export type Result = {
   transactions: Step[];
 };
 type Run = Result & {
+  network: string;
+  deployment: Record<string, string>;
   revision: string;
   date: string;
   result: "passed" | "failed";
@@ -37,7 +40,7 @@ function git(...args: string[]) {
   }).trim();
 }
 
-/** The tested commit, and whether this implementation has changes other than its evidence. */
+/** The tested commit, and whether the repository has changes other than its evidence. */
 function revision() {
   const changes = git(
     "status",
@@ -54,11 +57,21 @@ function revision() {
  * replaces the entry for its viewport. Other sections stay if the deployment is the same.
  * Local runs and runs from a changed working tree go to `.local/evidence-<network>.json`.
  */
-export function writeEvidence(
+export async function writeEvidence(
   target: { network: string; local: boolean; deployment: Deployment },
   result: Result,
   viewport?: Viewport,
 ) {
+  const client = publicClient(target.deployment);
+  for (const { step, hash } of result.transactions) {
+    const receipt = await client
+      .getTransactionReceipt({
+        hash: hash as `0x${string}`,
+      })
+      .catch(() => null);
+    if (receipt?.status !== "success" || receipt.transactionHash !== hash)
+      throw new Error(`Unverified receipt for ${step}.`);
+  }
   const manifest = read("implementation.json");
   const { hash, clean } = revision();
   const path =
@@ -90,6 +103,8 @@ export function writeEvidence(
     ...(kept?.browser && { browser: kept.browser }),
   };
   const run: Run = {
+    network: target.network,
+    deployment,
     revision: hash,
     date: new Date().toISOString(),
     ...(viewport ? { viewport } : {}),
@@ -104,6 +119,7 @@ export function writeEvidence(
       run,
     ].sort((a, b) => a.viewport!.localeCompare(b.viewport!));
   else evidence.chain = run;
+  verifySource();
   validateEvidence(evidence, path);
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, JSON.stringify(evidence, null, 2) + "\n");

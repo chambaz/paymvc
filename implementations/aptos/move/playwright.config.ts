@@ -1,3 +1,4 @@
+import "../../../conformance/live-run";
 import { defineConfig, devices } from "@playwright/test";
 const live = process.env.LIVE === "1";
 export default defineConfig({
@@ -30,7 +31,7 @@ export default defineConfig({
     gracefulShutdown: { signal: "SIGTERM", timeout: 5000 },
     command: live ? "npm run dev" : "npm run local",
     url: live ? "http://127.0.0.1:5185" : "http://127.0.0.1:5186",
-    reuseExistingServer: live,
+    reuseExistingServer: false,
     timeout: 180000,
   },
 });

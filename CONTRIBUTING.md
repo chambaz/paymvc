@@ -2,6 +2,8 @@
 
 Use Node 24.21 and npm 11.19. Run `npm ci` from the repository root. Run native commands in the selected workspace. `web/` has its own install.
 
+Install the test browser with `npx playwright install chromium`.
+
 Thank you for helping. Read the [specification](SPEC.md) first.
 
 ## Add a new chain

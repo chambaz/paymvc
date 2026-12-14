@@ -1,3 +1,4 @@
+import "../../../conformance/live-run";
 import { defineConfig, devices } from "@playwright/test";
 const live = process.env.LIVE === "1";
 export default defineConfig({
@@ -29,7 +30,7 @@ export default defineConfig({
   webServer: {
     command: live ? "npm run dev" : "npm run local",
     url: live ? "http://127.0.0.1:5183" : "http://127.0.0.1:5184",
-    reuseExistingServer: live,
+    reuseExistingServer: false,
     timeout: 180_000,
   },
 });

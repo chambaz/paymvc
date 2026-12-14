@@ -10,7 +10,7 @@ Report these:
 
 - a way to move or create credits that the contract rules do not allow
 - a way to pay twice, or to lose a payment, through the transaction recovery code
-- a way for a key or a signed transaction to leave the browser
+- disclosure of a signing key, or disclosure of a signed transaction outside its intended RPC submission
 - a weakness in a hosted site at paymvc.com
 
 Testnet outages, faucet limits, and RPC rate limits are not vulnerabilities. Open a normal issue for those.

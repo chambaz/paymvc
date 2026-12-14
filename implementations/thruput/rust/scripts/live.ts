@@ -1,3 +1,4 @@
+import { beginRun } from "../../../../conformance/live-run";
 /**
  * Run the canonical scenario with real transactions and record the result.
  *
@@ -6,13 +7,13 @@
  *
  * Users A and B are new wallets funded from the deployer key. Sessions,
  * signed transactions, and completed steps are saved in
- * `.local/live-<network hash>-<PayMVC address>/`, so a rerun reconciles the
+ * `.local/runs/<id>/`, so an explicit resume reconciles the
  * saved transactions and resumes after the last completed step.
  */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { parseDeployment } from "../src/chain/config";
+import { existsSync, readFileSync } from "node:fs";
+import { deploymentKey, parseDeployment } from "../src/chain/config";
 import { entryId, payments, readDashboard } from "../src/chain/payments";
 import {
   accountFor,
@@ -33,8 +34,8 @@ const c = parseDeployment(
     ),
   ),
 );
-const dir = `.local/live-${c.networkHash}-${c.address}`;
-mkdirSync(dir, { recursive: true, mode: 0o700 });
+const live = beginRun(deploymentKey(c));
+const dir = live.dir;
 
 function session(user: User): Session {
   const path = `${dir}/${user}.json`;
@@ -174,12 +175,13 @@ const [a, b] = await Promise.all([dashboard("a"), dashboard("b")]).catch(
     throw failure ?? error;
   },
 );
-writeEvidence(c, local, {
+await writeEvidence(c, local, {
   result: failure ? "failed" : "passed",
   ...(failure ? { failure: failureText(failure) } : {}),
   balances: { a: a.balance.toString(), b: b.balance.toString() },
   activity: { a: Number(a.count), b: Number(b.count) },
   transactions,
 });
+if (!failure) live.finish();
 if (failure) throw failure;
 console.log("Canonical balances 85/115, four activity records each.");

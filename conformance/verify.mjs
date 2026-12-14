@@ -7,6 +7,7 @@ import { caseIds, checkContractTests } from "./contract-tests.mjs";
 import { targets } from "../targets.ts";
 import { checkFiles, checkIdentity, checkInventory } from "./inventory.mjs";
 import { validateEvidence, validateManifest } from "./validate.ts";
+import { checkProof, hashKey } from "./proof.mjs";
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const read = (path) => readFile(path, "utf8").catch(() => undefined);
@@ -82,8 +83,49 @@ const inHistory = (revision) => {
   }
 };
 
-// Committed evidence is complete: one chain run and one browser run for each
-// viewport. Each implementation validates the full shape against its schema copy.
+const args = process.argv.slice(2);
+const revision = args[1];
+if (args.length) {
+  if (
+    process.cwd() !== root ||
+    args.length !== 2 ||
+    args[0] !== "--release" ||
+    !/^[0-9a-f]{40}$/.test(revision) ||
+    !inHistory(revision)
+  )
+    throw new Error(
+      "Run node conformance/verify.mjs --release <full tested commit SHA> at the repository root.",
+    );
+  const exclude = ":(top,exclude)implementations/*/*/evidence/*.json";
+  if (
+    git("diff", "--name-only", revision, "--", ":/", exclude) ||
+    git("status", "--porcelain", "--", ":/", exclude)
+  )
+    failures.push("Release code differs from the tested revision.");
+}
+const seen = new Set();
+if (revision) {
+  if (!history)
+    throw new Error("Release verification requires full Git history.");
+  const additions = git(
+    "log",
+    "--no-color",
+    "--format=",
+    "--no-renames",
+    "-U0",
+    "-p",
+    revision,
+    "--",
+    "implementations/*/*/evidence/*.json",
+  );
+  for (const line of additions.split("\n")) {
+    if (!line.startsWith("+")) continue;
+    for (const [, hash] of line.matchAll(/"hash"\s*:\s*"([^"]+)"/g))
+      seen.add(hashKey(hash));
+  }
+}
+
+// Committed evidence is complete: one chain run and one browser run for each viewport.
 function checkEvidence(path, text) {
   const problems = [];
   let evidence;
@@ -115,6 +157,8 @@ function checkEvidence(path, text) {
       problems.push(`${path} has no ${name} run`);
       continue;
     }
+    const issue = checkProof(evidence, run, revision, seen);
+    if (issue) problems.push(`${path} ${name}: ${issue}`);
     // The shared scenario ends at 85 and 115 credits with four activity rows each.
     if (
       run.result === "passed" &&
@@ -189,8 +233,14 @@ for (const target of selected) {
         `${name}/Caddyfile.template connect-src does not allow ${origin}`,
       );
   const files = await readdir(join(folder, "evidence")).catch(() => []);
+  if (manifest.awaitingFirstRun && manifest.status !== "development")
+    failures.push(`${name}: only development targets can await a first run`);
   failures.push(
-    ...checkFiles(target, files).map((message) => `${name}: ${message}`),
+    ...checkFiles(
+      target,
+      files,
+      Boolean(revision) || !manifest.awaitingFirstRun,
+    ).map((message) => `${name}: ${message}`),
   );
   for (const destination of target.destinations) {
     const file = `${destination.network}.json`;

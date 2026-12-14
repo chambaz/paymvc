@@ -12,11 +12,12 @@ Use Node 24.21.0, Rust 1.98.1, Solana 4.1.2, and platform-tools v1.57. Deploymen
 
 ```sh
 npm --prefix ../../.. ci
+npx playwright install chromium
 npm run contracts:build
 npm run local
 ```
 
-The launcher starts a loopback validator, initializes the mint and directory, and serves the frontend at `http://127.0.0.1:5192`. Click **Create demo wallet**, then fund its address:
+Local initialization ignores `RPC_URL`. The launcher starts a loopback validator, initializes the mint and directory, and serves the frontend at `http://127.0.0.1:5192`. Click **Create demo wallet**, then fund its address:
 
 ```sh
 solana airdrop 1 WALLET_ADDRESS --url http://127.0.0.1:8899
@@ -121,13 +122,13 @@ Most of the cost is the search for canonical bumps: each new account, and each c
 
 ## 3. Token model
 
-Demo credits are a standard SPL Token mint with zero decimals. Balances come from the user's associated token account.
+Demo credits are a standard SPL Token mint with zero decimals. The app shows and spends only the balance of the user's associated token account for this mint. Other token accounts do not count. An empty system account at a reserved address holds no credits and does not block account creation.
 
 - The mint and its mint authority are program-derived addresses. Only the program mints, and only at registration.
 - The mint has no freeze authority.
 - There is no administrator mint or debit instruction.
 - `send` and `approve` move credits with `Transfer`, signed by the payer. `decline` does not touch token accounts.
-- A user can close an empty token account outside the app. Before `send` and `approve`, the client adds the associated token program's idempotent create instruction when the receiver's account is missing, so a payment to that user still lands. The payer pays its rent.
+- A user can close an empty token account outside the app. Before `send` and `approve`, the client adds the associated token program's idempotent create instruction even if the receiver already has an account, so a payment to that user still lands. The payer pays its rent.
 - External SPL transfers, including to unregistered accounts, change the real balance without adding app activity.
 
 Once per page load, before the first operation, the client checks the mint owner, decimals, mint authority, and missing freeze authority.
@@ -138,7 +139,7 @@ Fund the displayed address with Devnet SOL through the linked faucet before regi
 
 The funding estimate includes rent for the profile, token account, and a directory page (the registration at each 32nd index creates the page and pays its rent), rent for eight entries and two activity accounts, and fees. It is at least 0.05 SOL. The wallet is saved before funding or transactions start. Before it signs a payment, the client checks that the wallet can pay the fee and the rent of the accounts that the payment creates. If not, it asks for more SOL and signs nothing.
 
-Before signing, the client simulates each transaction and sets its compute unit limit to the simulated use plus 10% (`SetComputeUnitLimit` from `@solana-program/compute-budget`). The simulation waits for a node at or after the newest slot that the transaction's instructions were built from, so a lagging node cannot fail it. If the simulation fails because an earlier attempt already made the change, the client reads the state at the simulation's slot and reports the earlier success. Transactions set no priority fee: Devnet does not need one. On mainnet, add `SetComputeUnitPrice` from `getRecentPrioritizationFees`.
+Before signing, the client simulates each transaction and sets its compute unit limit to the simulated use plus 10% (`SetComputeUnitLimit` from `@solana-program/compute-budget`). The simulation waits for a node at or after the blockhash slot, which must cover all account reads used to build the instructions, so a lagging node cannot fail it. If the simulation fails because an earlier attempt already made the change, the client reads the state at the simulation's slot and reports the earlier success. Transactions set no priority fee: Devnet does not need one. On mainnet, add `SetComputeUnitPrice` from `getRecentPrioritizationFees`.
 
 ## 5. Confirmation and recovery
 
@@ -187,6 +188,8 @@ solana program deploy target/deploy/paymvc.so --program-id .local/paymvc-program
 
 ## 7. Verification
 
+Install the test browser with `npx playwright install chromium`.
+
 ```sh
 npm run check
 npm test
@@ -211,9 +214,9 @@ npm run test:live:browser  # the scenario in the browser, desktop and mobile
 
 - The deployer in `.local/deployer.json` funds each user with the app's funding budget (0.05 SOL). A full run (chain and two viewports) creates six users and needs about 0.3 SOL plus fees.
 - The commands write `evidence/devnet.json` in the format of `../../../conformance/evidence.schema.json`. `test:live` replaces `chain`. `test:live:browser` replaces `browser`. A command keeps the other section only while the deployment is the same.
-- Run from a commit with no uncommitted changes in this folder (`evidence/` excepted), so that `revision` is the tested code. Otherwise the commands write `.local/evidence-devnet.json` instead.
+- Each chain run creates fresh wallets in `.local/runs/<id>/`. To resume an interrupted run on the same clean revision and deployment, use `RESUME_RUN=<id> npm run test:live`. Local runs and repository changes outside `implementations/*/*/evidence/*.json` keep evidence private.
 - `LOCAL=1` runs against `npm run local` and writes `.local/evidence-localnet.json`. Start `npm run local` before `LOCAL=1 npm run test:live`. The browser command starts it if it is not running.
-- `LIVE_RUN=name` uses new users for `test:live`. Private sessions and signed transactions stay in `.local`. Evidence holds no keys, signed transactions, or browser profiles. `npm run check` validates every evidence file.
+- Private sessions and signed transactions stay in `.local`. Evidence holds no keys, signed transactions, or browser profiles. `npm run check` validates every evidence file.
 
 ## 8. References
 

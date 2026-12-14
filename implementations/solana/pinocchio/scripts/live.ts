@@ -1,3 +1,4 @@
+import { beginRun } from "../../../../conformance/live-run";
 import { readFileSync, writeFileSync } from "node:fs";
 import { getTransferCheckedInstruction } from "@solana-program/token";
 import { type Address } from "@solana/kit";
@@ -12,15 +13,15 @@ import {
 } from "../src/chain/session";
 import { payments, entryAddress, tokenAddress } from "../src/chain/payments";
 import { transact } from "../src/chain/transactions";
-import { liveDirectory } from "./live-directory";
 import { fund, liveDeployment } from "./live-network";
 import { finishRun, writeEvidence, type Step } from "./evidence";
 
 const c = liveDeployment();
 const transactions: Step[] = [];
 
+const live = beginRun(deploymentKey(c));
 async function user(label: "a" | "b") {
-  const path = `${liveDirectory}/session-${c.genesisHash}-${c.program}-${label}.json`;
+  const path = `${live.dir}/session-${c.genesisHash}-${c.program}-${label}.json`;
   let session: Session;
   try {
     session = JSON.parse(readFileSync(path, "utf8"));
@@ -146,5 +147,6 @@ const run = await finishRun(
   failure,
 );
 await writeEvidence(c, { chain: run });
+if (!run.failure) live.finish();
 if (run.failure) throw new Error(run.failure);
 console.log(`Independent-user ${c.network} scenario passed.`);

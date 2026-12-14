@@ -14,7 +14,7 @@ export function checkInventory(folders) {
   return errors;
 }
 
-export function checkFiles(target, files) {
+export function checkFiles(target, files, required = true) {
   const expected = new Set(
     target.destinations.map(({ network }) => `${network}.json`),
   );
@@ -23,7 +23,8 @@ export function checkFiles(target, files) {
     if (name.endsWith(".json") && !expected.delete(name))
       errors.push(`Unexpected evidence: ${name}`);
   }
-  for (const name of expected) errors.push(`Missing evidence: ${name}`);
+  if (required)
+    for (const name of expected) errors.push(`Missing evidence: ${name}`);
   return errors;
 }
 

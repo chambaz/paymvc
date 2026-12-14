@@ -32,6 +32,7 @@
   "definitions": {
     "run": {
       "type": "object",
+      "additionalProperties": false,
       "required": [
         "revision",
         "date",
@@ -41,6 +42,8 @@
         "transactions"
       ],
       "properties": {
+        "network": { "$ref": "#/properties/network" },
+        "deployment": { "$ref": "#/properties/deployment" },
         "revision": {
           "description": "The commit that was tested. The working tree must be clean.",
           "type": "string",
@@ -78,8 +81,8 @@
             "required": ["step", "hash"],
             "additionalProperties": false,
             "properties": {
-              "step": { "type": "string" },
-              "hash": { "type": "string" }
+              "step": { "type": "string", "pattern": "\\S" },
+              "hash": { "type": "string", "pattern": "^\\S+$" }
             }
           }
         }

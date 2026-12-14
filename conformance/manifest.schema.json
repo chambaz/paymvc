@@ -34,6 +34,7 @@
     "status": {
       "enum": ["development", "preview", "conformant"]
     },
+    "awaitingFirstRun": { "const": true },
     "frontend": {
       "type": "string"
     },

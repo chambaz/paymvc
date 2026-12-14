@@ -145,6 +145,8 @@ npm run test:conformance
 
 `npm test` runs the Move unit tests in `contracts/tests/` and the Vitest unit tests in `tests/unit/`. The [contract test cases](../../../docs/testing.md#contract-tests) list what the Move tests must prove, and `contractTests` in `implementation.json` maps each case to its tests. Two cases are excluded, because a test cannot forge a `&signer`: only the account itself can register (C02), and credits move only from the signer (C11). `npm run test:e2e` starts `npm run local` and runs the browser tests in `tests/e2e/` against real local transactions. Run browser suites one at a time. `npm run test:conformance` checks deployment records, contract test coverage and evidence. CI runs these commands in `.github/workflows/aptos.yml`.
 
+Local tests submit fresh transactions for duplicate registration and a repeated send. They check the Move aborts, directory membership, original entry, both balances and both histories. Separate tests check concurrent sends to one receiver and sends between two unrelated pairs.
+
 Public acceptance runs against Testnet:
 
 ```sh
@@ -152,11 +154,11 @@ npm run test:live
 npm run test:live:browser
 ```
 
-Public acceptance uses the deployment wallet to fund independent fixture users with 0.3 APT each. One user spends about 0.055 APT at a gas price of 100 octas, so a full run (chain, desktop, and mobile: six users) needs about 1.9 APT in the deployment wallet. Chain acceptance resumes saved steps.
+Public acceptance uses the deployment wallet to fund independent fixture users with 0.2 APT each. One user spends about 0.055 APT at a gas price of 100 octas, so a full run (chain, desktop, and mobile: six users) needs about 1.3 APT in the deployment wallet.
 
 Both commands write `evidence/testnet.json` in the format of `../../../conformance/evidence.schema.json`. `npm run test:live` replaces the `chain` result. `npm run test:live:browser` replaces the `browser` result for each viewport. A command keeps the other results if the deployment is the same, and starts a new file if the deployment changed. Each result records the commit (`git rev-parse HEAD`), the final balances and activity counts of users A and B, and the transaction hashes in scenario order. `npm run check` validates every file in `evidence/`.
 
-Run live tests from a clean working tree. If this implementation has uncommitted changes, the result goes to `.local/evidence-testnet.json` instead. Local runs write `.local/evidence-localnet.json`: `LOCAL=1 npm run test:live` against a running `npm run local`, and the canonical test in `npm run test:e2e`. Evidence never contains keys or signed transactions; fixture keys stay in `.local/`. Browser traces, videos, and screenshots are disabled for wallet tests.
+Each chain run creates fresh wallets in `.local/runs/<id>/`. To resume an interrupted run on the same clean revision and deployment, use `RESUME_RUN=<id> npm run test:live`. Local runs and repository changes outside `implementations/*/*/evidence/*.json` keep evidence private.
 
 ## 8. References
 

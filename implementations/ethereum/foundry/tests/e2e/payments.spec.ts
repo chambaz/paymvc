@@ -10,6 +10,7 @@ import {
   encodeErrorResult,
   parseTransaction,
   type Address,
+  type Hex,
 } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { foundry } from "viem/chains";
@@ -26,7 +27,13 @@ import {
   operationId,
   type Session,
 } from "../../src/chain/session";
-import { payments, readDashboard } from "../../src/chain/payments";
+import {
+  entryId,
+  Kind,
+  payments,
+  readDashboard,
+  State,
+} from "../../src/chain/payments";
 import {
   canonicalScenario,
   type User,
@@ -134,7 +141,7 @@ test("canonical independent-user payments, owner-only responses, persistence and
   };
   const addresses = {} as Record<User, Address>;
   try {
-    await canonicalScenario({
+    await canonicalScenario(pages, {
       start: async (user) => {
         addresses[user] = await start(pages[user]);
       },
@@ -218,58 +225,116 @@ test("canonical independent-user payments, owner-only responses, persistence and
   }
 });
 
-test("concurrent registrations and payments to one account in one block all land", async () => {
-  const sessions = Array.from({ length: 4 }, () => newSession(config));
-  const app = (s: Session) =>
-    payments(
-      config,
-      s,
-      () => {},
-      () => {},
-    );
-  await Promise.all(sessions.map((s) => fund(accountFor(s).address)));
-  await Promise.all(sessions.map((s) => app(s).setup()));
-  const [recipient, ...payers] = sessions;
-  const to = accountFor(recipient!).address;
-  // Hold the payments in the mempool, then mine them together in one block.
-  await anvil("evm_setAutomine", [false]);
-  const sent = Promise.all(
-    payers.map((s) => {
-      const operation = operationId();
-      return app(s).execute({
-        action: "send",
-        recipient: to,
-        amount: "1",
-        id: `${accountFor(s).address}:${operation}`,
-        operation,
-      });
-    }),
-  );
-  try {
-    await expect
-      .poll(async () => Number((await anvil("txpool_status")).pending))
-      .toBe(payers.length);
-    await anvil("evm_mine");
-    const block = await anvil("eth_getBlockByNumber", ["latest", false]);
-    expect(block.transactions).toHaveLength(payers.length);
-  } finally {
-    await anvil("evm_setAutomine", [true]);
-  }
-  await sent;
-  const dashboard = await readDashboard(config, recipient!, 50);
-  expect(dashboard.balance).toBe(103n);
-  expect(dashboard.count).toBe(3n);
-  for (const s of payers) {
-    const registered = await publicClient(config).readContract({
-      address: config.address,
-      abi: paymvcAbi,
-      functionName: "registered",
-      args: [accountFor(s).address],
+for (const { name, pairs } of [
+  {
+    name: "concurrent registrations and payments to one account in one block all land",
+    pairs: [
+      [1, 0, 1n],
+      [2, 0, 1n],
+      [3, 0, 1n],
+    ],
+  },
+  {
+    name: "concurrent payments between disjoint pairs settle in one block",
+    pairs: [
+      [0, 1, 7n],
+      [2, 3, 13n],
+    ],
+  },
+] as const) {
+  test(name, async () => {
+    const wallets = Array.from({ length: 4 }, () => {
+      const session = newSession(config);
+      return {
+        session,
+        address: accountFor(session).address,
+        app: payments(
+          config,
+          session,
+          () => {},
+          () => {},
+        ),
+      };
     });
-    expect(registered).toBe(true);
-    expect((await readDashboard(config, s, 50)).balance).toBe(99n);
-  }
-});
+    await Promise.all(wallets.map((wallet) => fund(wallet.address)));
+    await Promise.all(wallets.map((wallet) => wallet.app.setup()));
+    const sends = pairs.map(([payer, recipient, amount]) => {
+      const from = wallets[payer]!.address;
+      const to = wallets[recipient]!.address;
+      const operation = operationId();
+      return {
+        payer,
+        entry: {
+          from,
+          to,
+          amount,
+          operation,
+          id: entryId(from, operation),
+          kind: Kind.Transfer,
+          state: State.Paid,
+        },
+      };
+    });
+    // Hold the payments in the mempool, then mine them together in one block.
+    await anvil("evm_setAutomine", [false]);
+    let hashes: Hex[];
+    try {
+      const sent = Promise.all(
+        sends.map(({ payer, entry }) =>
+          wallets[payer]!.app.execute({
+            action: "send",
+            recipient: entry.to,
+            amount: String(entry.amount),
+            id: "",
+            operation: entry.operation,
+          }),
+        ),
+      );
+      const mine = async () => {
+        await expect
+          .poll(async () => Number((await anvil("txpool_status")).pending))
+          .toBe(sends.length);
+        await anvil("evm_mine");
+        return (await publicClient(config).getBlock({ blockTag: "latest" }))
+          .transactions;
+      };
+      [hashes] = await Promise.all([mine(), sent]);
+    } finally {
+      await anvil("evm_setAutomine", [true]);
+    }
+    // The miner chooses transaction order. Both participants must see the
+    // same keys in reverse block order, with no rows from another pair.
+    const byHash = new Map(
+      sends.map(({ payer, entry }) => [
+        wallets[payer]!.session.journal[entry.operation]!.minedHash,
+        entry,
+      ]),
+    );
+    expect(hashes).toHaveLength(sends.length);
+    expect(hashes).toEqual(expect.arrayContaining([...byHash.keys()]));
+    const rows = hashes.reverse().map((hash) => byHash.get(hash)!);
+    for (const { address, session } of wallets) {
+      const registered = await publicClient(config).readContract({
+        address: config.address,
+        abi: paymvcAbi,
+        functionName: "registered",
+        args: [address],
+      });
+      expect(registered).toBe(true);
+      const entries = rows.filter(
+        (row) => row.from === address || row.to === address,
+      );
+      const balance = entries.reduce(
+        (sum, row) => sum + (row.from === address ? -row.amount : row.amount),
+        100n,
+      );
+      const dashboard = await readDashboard(config, session, 50);
+      expect(dashboard.balance).toBe(balance);
+      expect(dashboard.count).toBe(BigInt(entries.length));
+      expect(dashboard.entries).toEqual(entries);
+    }
+  });
+}
 
 test("registration resumes saved bytes without duplicate allocation or activity", async ({
   page,

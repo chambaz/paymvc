@@ -1,11 +1,6 @@
+import { beginRun } from "../../../../conformance/live-run";
 import assert from "node:assert/strict";
-import {
-  mkdirSync,
-  readFileSync,
-  writeFileSync,
-  existsSync,
-  renameSync,
-} from "node:fs";
+import { readFileSync, writeFileSync, existsSync, renameSync } from "node:fs";
 import { Transaction } from "@mysten/sui/transactions";
 import { deploymentKey, parseDeployment } from "../src/chain/config";
 import {
@@ -28,11 +23,8 @@ const c = parseDeployment(
     ),
   ),
 );
-const run = process.env.LIVE_RUN ?? "acceptance";
-if (!/^[a-zA-Z0-9-]+$/.test(run))
-  throw new Error("Use letters, digits, or hyphens for LIVE_RUN.");
-const dir = `.local/live-${c.network}-${c.app}-${run}`;
-mkdirSync(dir, { recursive: true, mode: 0o700 });
+const live = beginRun(deploymentKey(c));
+const dir = live.dir;
 function save(file: string, value: unknown) {
   writeFileSync(`${file}.tmp`, JSON.stringify(value), { mode: 0o600 });
   renameSync(`${file}.tmp`, file);
@@ -90,7 +82,7 @@ for (const user of ["a", "b"] as const) {
       async () => {
         const tx = new Transaction();
         tx.transferObjects(
-          [tx.splitCoins(tx.gas, [tx.pure.u64(150_000_000)])[0]],
+          [tx.splitCoins(tx.gas, [tx.pure.u64(105_000_000)])[0]],
           tx.pure.address(address),
         );
         return tx;
@@ -192,7 +184,7 @@ const steps: [string, "a" | "b", string][] = [
   ["approve9", "b", `${operation("approve9")}:approve`],
   ["external3", "b", "external:3"],
 ];
-writeEvidence(c, local, {
+await writeEvidence(c, local, {
   result: "passed",
   balances: { a: "85", b: "115" },
   activity: { a: 4, b: 4 },
@@ -202,4 +194,5 @@ writeEvidence(c, local, {
     return { step, hash: record.hash };
   }),
 });
+live.finish();
 console.log("Canonical balances 85/115, four activity records each.");
