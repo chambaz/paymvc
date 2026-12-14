@@ -36,7 +36,8 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: "npx vite --host 127.0.0.1 --port 5199 --strictPort",
+    command:
+      "npx vite --config visual.config.ts --host 127.0.0.1 --port 5199 --strictPort",
     url: "http://127.0.0.1:5199/reference.html",
     reuseExistingServer: false,
     timeout: 120_000,
