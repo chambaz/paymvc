@@ -150,6 +150,34 @@ fn entry_lookup_is_absent_then_present() {
     );
     // The key is (from, operation): the same operation from the payer is a different entry.
     assert_eq!(c.entry(&u[1], &d.op(1)), None);
+    c.send(&u[1], &u[0], &7, &d.op(1));
+    c.approve(&u[1], &u[0], &d.op(1));
+    let transfer = Entry {
+        from: u[1].clone(),
+        to: u[0].clone(),
+        operation: d.op(1),
+        amount: 7,
+        kind: Kind::Transfer,
+        state: State::Paid,
+    };
+    let request = Entry {
+        from: u[0].clone(),
+        to: u[1].clone(),
+        operation: d.op(1),
+        amount: 12,
+        kind: Kind::Request,
+        state: State::Paid,
+    };
+    assert_eq!(c.entry(&u[1], &d.op(1)), Some(transfer.clone()));
+    assert_eq!(c.entry(&u[0], &d.op(1)), Some(request.clone()));
+    // Approval must not move the older request ahead of the newer transfer.
+    for user in &u[..2] {
+        assert_eq!(c.activity_count(user), 2);
+        let rows = c.activity(user, &2, &50);
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows.get(0).unwrap(), transfer);
+        assert_eq!(rows.get(1).unwrap(), request);
+    }
 }
 
 #[test]
@@ -245,11 +273,24 @@ fn rejected_operations_leave_no_record() {
     d.register();
     let c = d.client();
     let u = &d.users;
-    assert!(c.try_send(&u[0], &u[1], &101, &d.op(1)).is_err());
-    assert!(c.try_send(&u[0], &u[0], &1, &d.op(1)).is_err());
-    assert_eq!(c.activity_count(&u[0]), 0);
+    assert_eq!(
+        c.try_send(&u[0], &u[1], &101, &d.op(1)),
+        Err(Ok(soroban_sdk::Error::from_contract_error(101)))
+    );
     assert_eq!(c.entry(&u[0], &d.op(1)), None);
-    assert_eq!(d.credits().balance(&u[0]), 100);
+    for user in &u[..2] {
+        assert_eq!(c.activity_count(user), 0);
+        assert_eq!(d.credits().balance(user), 100);
+    }
+    assert_eq!(
+        c.try_send(&u[0], &u[0], &1, &d.op(1)),
+        Err(Ok(Error::InvalidParticipants.into()))
+    );
+    assert_eq!(c.entry(&u[0], &d.op(1)), None);
+    d.credits().transfer(&u[2], &u[0], &1);
+    c.send(&u[0], &u[1], &101, &d.op(1));
+    assert_eq!(d.credits().balance(&u[0]), 0);
+    assert_eq!(d.credits().balance(&u[1]), 201);
 }
 
 #[test]
@@ -278,8 +319,17 @@ fn failed_approval_remains_pending_and_terminal_state_cannot_change() {
     let c = d.client();
     let u = &d.users;
     c.request(&u[0], &u[1], &101, &d.op(1));
-    assert!(c.try_approve(&u[1], &u[0], &d.op(1)).is_err());
+    let pending = c.entry(&u[0], &d.op(1)).unwrap();
+    assert_eq!(
+        c.try_approve(&u[1], &u[0], &d.op(1)),
+        Err(Ok(soroban_sdk::Error::from_contract_error(101)))
+    );
     assert_eq!(d.state(&u[0], 1), State::Pending);
+    for user in &u[..2] {
+        assert_eq!(d.credits().balance(user), 100);
+        assert_eq!(c.activity_count(user), 1);
+        assert_eq!(c.activity(user, &1, &50).get(0).unwrap(), pending);
+    }
     c.decline(&u[1], &u[0], &d.op(1));
     assert_eq!(d.state(&u[0], 1), State::Declined);
     assert_eq!(
@@ -314,6 +364,113 @@ fn decline_moves_no_credits_and_works_with_an_empty_balance() {
     assert_eq!(d.state(&u[0], 1), State::Declined);
     assert_eq!(d.credits().balance(&u[0]), 100);
     assert_eq!(d.credits().balance(&u[1]), 0);
+}
+
+#[test]
+fn only_the_requester_can_create_a_request() {
+    let d = Demo::new();
+    d.register();
+    let (from, payer) = (&d.users[0], &d.users[1]);
+    let op = d.op(1);
+    let request = MockAuthInvoke {
+        contract: &d.app,
+        fn_name: "request",
+        args: (from, payer, 7_i128, &op).into_val(&d.env),
+        sub_invokes: &[],
+    };
+    let signed_by = |address| {
+        [MockAuth {
+            address,
+            invoke: &request,
+        }]
+    };
+    assert_eq!(
+        d.client()
+            .mock_auths(&signed_by(payer))
+            .try_request(from, payer, &7, &op),
+        auth_error()
+    );
+    assert_eq!(d.client().entry(from, &op), None);
+    for user in [from, payer] {
+        assert_eq!(d.client().activity_count(user), 0);
+        assert_eq!(d.credits().balance(user), 100);
+    }
+    d.client()
+        .mock_auths(&signed_by(from))
+        .request(from, payer, &7, &op);
+    assert_eq!(d.state(from, 1), State::Pending);
+    for user in [from, payer] {
+        assert_eq!(d.credits().balance(user), 100);
+        assert_eq!(d.client().activity_count(user), 1);
+    }
+}
+
+#[test]
+fn approval_requires_the_payer_to_authorize_the_nested_transfer() {
+    let d = Demo::new();
+    d.register();
+    let (from, payer) = (&d.users[0], &d.users[1]);
+    let op = d.op(1);
+    d.client().request(from, payer, &7, &op);
+    let approval = MockAuthInvoke {
+        contract: &d.app,
+        fn_name: "approve",
+        args: (payer, from, &op).into_val(&d.env),
+        sub_invokes: &[],
+    };
+    let signed = |invoke| {
+        [MockAuth {
+            address: payer,
+            invoke,
+        }]
+    };
+    assert_eq!(
+        d.client()
+            .mock_auths(&signed(&approval))
+            .try_approve(payer, from, &op),
+        auth_error()
+    );
+    assert_eq!(d.state(from, 1), State::Pending);
+    for user in [from, payer] {
+        assert_eq!(d.credits().balance(user), 100);
+        assert_eq!(d.client().activity_count(user), 1);
+    }
+    let transfer = MockAuthInvoke {
+        contract: &d.token,
+        fn_name: "transfer",
+        args: (payer, from, 7_i128).into_val(&d.env),
+        sub_invokes: &[],
+    };
+    d.client()
+        .mock_auths(&signed(&MockAuthInvoke {
+            sub_invokes: &[transfer],
+            ..approval.clone()
+        }))
+        .approve(payer, from, &op);
+    assert_eq!(
+        d.env.auths(),
+        [(
+            payer.clone(),
+            AuthorizedInvocation {
+                function: AuthorizedFunction::Contract((
+                    d.app.clone(),
+                    Symbol::new(&d.env, "approve"),
+                    (payer, from, &op).into_val(&d.env)
+                )),
+                sub_invocations: alloc::vec![AuthorizedInvocation {
+                    function: AuthorizedFunction::Contract((
+                        d.token.clone(),
+                        Symbol::new(&d.env, "transfer"),
+                        (payer, from, 7_i128).into_val(&d.env)
+                    )),
+                    sub_invocations: alloc::vec![],
+                }],
+            }
+        )]
+    );
+    assert_eq!(d.state(from, 1), State::Paid);
+    assert_eq!(d.credits().balance(from), 107);
+    assert_eq!(d.credits().balance(payer), 93);
 }
 
 #[test]
@@ -482,6 +639,9 @@ fn every_write_extends_the_instance_lifetime() {
         assert!(ttl() < full / 2);
     };
     age();
+    c.register(&Address::generate(&d.env));
+    assert_eq!(ttl(), full);
+    age();
     c.request(&u[0], &u[1], &1, &d.op(1));
     assert_eq!(ttl(), full);
     age();
@@ -489,6 +649,10 @@ fn every_write_extends_the_instance_lifetime() {
     assert_eq!(ttl(), full);
     age();
     c.send(&u[0], &u[1], &1, &d.op(2));
+    assert_eq!(ttl(), full);
+    c.request(&u[0], &u[1], &1, &d.op(3));
+    age();
+    c.approve(&u[1], &u[0], &d.op(3));
     assert_eq!(ttl(), full);
 }
 
@@ -700,4 +864,38 @@ fn an_archived_profile_cannot_register_again() {
         Err(Ok(Error::AlreadyRegistered.into()))
     );
     assert_eq!(d.credits().balance(&d.users[0]), 100);
+}
+
+#[test]
+fn an_archived_request_can_be_paid_only_once() {
+    let d = Demo::new();
+    d.register();
+    let c = d.client();
+    let (from, payer) = (&d.users[0], &d.users[1]);
+    let op = d.op(1);
+    c.request(from, payer, &7, &op);
+    let key = Key::Entry(from.clone(), op.clone());
+    let ttl = || {
+        d.env
+            .as_contract(&d.app, || d.env.storage().persistent().get_ttl(&key))
+    };
+    let lifetime = ttl();
+    // Keep both contracts live while the request and its participants go idle.
+    let start = d.env.ledger().sequence();
+    d.env.ledger().set_sequence_number(start + lifetime / 2 + 1);
+    c.send(&d.users[2], &d.users[3], &1, &d.op(2));
+    d.env.ledger().set_sequence_number(start + lifetime + 1);
+
+    c.approve(payer, from, &op);
+    assert!(ttl() > 0);
+    assert_eq!(
+        c.try_approve(payer, from, &op),
+        Err(Ok(Error::NotPending.into()))
+    );
+    assert_eq!(d.credits().balance(from), 107);
+    assert_eq!(d.credits().balance(payer), 93);
+    for owner in [from, payer] {
+        assert_eq!(c.activity_count(owner), 1);
+        assert_eq!(c.activity(owner, &1, &1).get(0).unwrap().state, State::Paid);
+    }
 }

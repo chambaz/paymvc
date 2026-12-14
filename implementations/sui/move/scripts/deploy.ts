@@ -17,7 +17,47 @@ const network = local ? "localnet" : "testnet";
 const publicRpcUrl = local
   ? "http://127.0.0.1:9000"
   : "https://fullnode.testnet.sui.io:443";
-const rpcUrl = process.env.RPC_URL ?? publicRpcUrl;
+const rpcUrl = local ? publicRpcUrl : (process.env.RPC_URL ?? publicRpcUrl);
+const client = server({ network, rpcUrl });
+// Provider errors can include a private URL. Report the failed step only.
+async function rpc<T>(request: Promise<T>, step: string) {
+  try {
+    return await request;
+  } catch {
+    throw new Error(
+      `Could not ${step}. Check the Sui endpoint and deployment.`,
+    );
+  }
+}
+const { chainIdentifier } = await rpc(
+  client.getChainIdentifier(),
+  "verify the network",
+);
+if (
+  !local &&
+  chainIdentifier !== "69WiPg3DAQiwdxfncX6wYQ2siKwAe6L9BZthQea3JNMD"
+)
+  throw new Error("Expected Sui Testnet.");
+
+// The public record takes precedence over every local build and journal.
+const record = local ? "public/local.json" : "public/deployment.json";
+const replace = process.argv.includes("--replace");
+if (!local && !replace && existsSync(record)) {
+  const current = parseDeployment(JSON.parse(readFileSync(record, "utf8")));
+  if (
+    current.network !== network ||
+    current.chainIdentifier !== chainIdentifier
+  )
+    throw new Error("Deployment record is not for Sui Testnet.");
+  await rpc(
+    verifyDeployment({ ...current, rpcUrl }),
+    "verify the recorded package and App",
+  );
+  console.log(
+    `Verified package ${current.package}, app ${current.app}. Use --replace to change the deployment.`,
+  );
+  process.exit(0);
+}
 mkdirSync(".local", { recursive: true, mode: 0o700 });
 const keyFile = `.local/${local ? "local" : "testnet"}-deployer.json`;
 if (!existsSync(keyFile)) {
@@ -53,21 +93,26 @@ writeFileSync(
 );
 writeFileSync(
   `${cli}/client.yaml`,
-  `keystore:\n  File: ${cli}/sui.keystore\nenvs:\n  - alias: ${network}\n    rpc: "${rpcUrl}"\nactive_env: ${network}\nactive_address: "${deployer.address}"\n`,
+  `keystore:\n  File: ${cli}/sui.keystore\nenvs:\n  - alias: ${network}\n    rpc: ${JSON.stringify(rpcUrl)}\nactive_env: ${network}\nactive_address: "${deployer.address}"\n`,
   { mode: 0o600 },
 );
-const sui = (...args: string[]) =>
-  execFileSync(
-    "sui",
-    ["client", "--client.config", `${cli}/client.yaml`, ...args],
-    {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "inherit"],
-    },
-  );
+function sui(...args: string[]) {
+  try {
+    return execFileSync(
+      "sui",
+      ["client", "--client.config", `${cli}/client.yaml`, ...args],
+      {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
+  } catch {
+    throw new Error(
+      "Sui CLI failed. Keep the saved transaction and verify its outcome before retrying.",
+    );
+  }
+}
 
-const client = server({ network, rpcUrl });
-const { chainIdentifier } = await client.getChainIdentifier();
 // The saved transactions belong to one build of the package, so new code gets new files
 // and a rerun of the same code sends the same signed bytes.
 const { digest } = JSON.parse(
@@ -118,22 +163,11 @@ function execute(label: string, command: string[]) {
   };
 }
 
-// A public deployment is the app's identity: wallets, the directory, and evidence refer
-// to it. New code, or a CLI that compiles different bytecode, would publish a new app,
-// so that needs --replace. A rerun of the same build resends its saved transactions.
-const record = "public/deployment.json";
-if (
-  !local &&
-  existsSync(record) &&
-  !existsSync(txFile("publish")) &&
-  !process.argv.includes("--replace")
-)
-  throw new Error(
-    `${record} names package ${JSON.parse(readFileSync(record, "utf8")).package}, and this build was never published. Nothing was published. Rerun with --replace to publish a new app.`,
-  );
-
 if (!existsSync(txFile("publish"))) {
-  const { balance } = await client.getBalance({ owner: deployer.address });
+  const { balance } = await rpc(
+    client.getBalance({ owner: deployer.address }),
+    "read the deployer balance",
+  );
   console.log(`Balance: ${balance.balance} MIST`);
   if (BigInt(balance.balance) < 200_000_000n)
     throw new Error(
@@ -214,7 +248,10 @@ const metadata = execute("metadata", [
   `@${currency}`,
 ]);
 
-const pkg = await client.getObject({ objectId: packageId });
+const pkg = await rpc(
+  client.getObject({ objectId: packageId }),
+  "read the published package",
+);
 const config = parseDeployment({
   network,
   rpcUrl,
@@ -225,10 +262,11 @@ const config = parseDeployment({
   immutableDigest: immutable.digest,
   faucetUrl: local ? "http://127.0.0.1:9123/gas" : "https://faucet.sui.io/",
 });
-await verifyDeployment(config);
+await rpc(verifyDeployment(config), "verify the published package and App");
 writeFileSync(
-  local ? "public/local.json" : "public/deployment.json",
+  record,
   JSON.stringify({ ...config, rpcUrl: publicRpcUrl }, null, 2) + "\n",
+  { flag: local || replace ? "w" : "wx" },
 );
 console.log(
   `Verified immutable package ${packageId}, app ${app}. Publish ${publish.digest}, metadata ${metadata.digest}.`,

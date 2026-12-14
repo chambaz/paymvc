@@ -19,6 +19,7 @@ import {
   UnknownOutcome,
 } from "../../src/chain/transactions";
 import type { Deployment } from "../../src/chain/config";
+import { readApp } from "../../src/chain/payments";
 
 const mocks = vi.hoisted(() => ({
   get: vi.fn(),
@@ -51,6 +52,7 @@ let s: Session;
 const missing = {
   status: "NOT_FOUND",
   latestLedgerCloseTime: 100,
+  latestLedger: 50,
   oldestLedger: 1,
 };
 beforeEach(() => {
@@ -72,7 +74,7 @@ beforeEach(() => {
     preparedLedger: 10,
   };
 });
-const run = (absent?: () => Promise<boolean>) =>
+const run = (effect?: (minLedger: number) => Promise<boolean>) =>
   transact(
     c,
     s,
@@ -82,7 +84,7 @@ const run = (absent?: () => Promise<boolean>) =>
     async () => {
       throw new Error("Must reuse saved bytes");
     },
-    absent,
+    effect,
   );
 it("preserves bytes after a failed submission and reconciles later success", async () => {
   mocks.get.mockResolvedValue(missing);
@@ -107,8 +109,8 @@ it("retains evidence when history no longer covers its submission", async () => 
     latestLedgerCloseTime: 201,
     oldestLedger: 11,
   });
-  mocks.send.mockRejectedValue(new Error("expired"));
-  await expect(run()).rejects.toBeInstanceOf(BroadcastUnavailable);
+  await expect(run()).rejects.toBeInstanceOf(UnknownOutcome);
+  expect(mocks.send).not.toHaveBeenCalled();
   expect(s.journal.test).toBeDefined();
 });
 it("proves expiry from state when history no longer covers its submission", async () => {
@@ -117,29 +119,39 @@ it("proves expiry from state when history no longer covers its submission", asyn
     latestLedgerCloseTime: 201,
     oldestLedger: 11,
   });
-  await expect(run(async () => true)).rejects.toBeInstanceOf(
+  await expect(run(async () => false)).rejects.toBeInstanceOf(
     ExpiredTransaction,
   );
   expect(s.journal.test).toBeUndefined();
   expect(mocks.send).not.toHaveBeenCalled();
 });
-it("keeps evidence when state shows the effect or cannot be read", async () => {
+it("keeps pruned evidence through unavailable and lagging reads, then confirms from the expiry ledger", async () => {
   mocks.get.mockResolvedValue({
     ...missing,
     latestLedgerCloseTime: 201,
     oldestLedger: 11,
   });
-  mocks.send.mockRejectedValue(new Error("expired"));
-  await expect(run(async () => false)).rejects.toBeInstanceOf(
-    BroadcastUnavailable,
-  );
-  expect(s.journal.test).toBeDefined();
-  await expect(
-    run(async () => {
-      throw new Error("RPC down");
-    }),
-  ).rejects.toBeInstanceOf(UnknownOutcome);
-  expect(s.journal.test).toBeDefined();
+  const account = signerFor(s).publicKey();
+  const effect = (minLedger: number) =>
+    readApp<boolean>(c, account, "registered", { account }, minLedger);
+  const simulation = (latestLedger: number, registered: boolean) => ({
+    latestLedger,
+    transactionData: new SorobanDataBuilder(),
+    result: { retval: xdr.ScVal.scvBool(registered) },
+  });
+  mocks.simulate
+    .mockRejectedValueOnce(new Error("RPC down"))
+    .mockResolvedValueOnce(simulation(49, false))
+    .mockResolvedValueOnce(simulation(50, true));
+  const saved = structuredClone(s.journal.test);
+  for (let i = 0; i < 2; i++) {
+    await expect(run(effect)).rejects.toBeInstanceOf(UnknownOutcome);
+    expect(s.journal.test).toEqual(saved);
+    s = structuredClone(s);
+  }
+  await run(effect);
+  expect(s.journal.test).toEqual({ ...saved, confirmed: true });
+  expect(mocks.send).not.toHaveBeenCalled();
 });
 it("never uses state before the deadline", async () => {
   mocks.get.mockResolvedValue({ ...missing, oldestLedger: 11 });

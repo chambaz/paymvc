@@ -1,9 +1,6 @@
+import { recipientAddress } from "./chain/browser";
 import { useState } from "react";
-import {
-  formatNative,
-  normalizeAddress,
-  type Deployment,
-} from "./chain/config";
+import { formatNative, type Deployment } from "./chain/config";
 import { accountFor, operationId, parseAmount } from "./chain/session";
 import { useDemo } from "./hooks/use-demo";
 import { PaymentsView, type Row } from "./components/payments-view";
@@ -92,7 +89,7 @@ export function App({ config }: { config: Deployment }) {
         setValidation("");
         try {
           const amount = parseAmount(input);
-          recipient = normalizeAddress(recipient);
+          recipient = recipientAddress(recipient);
           if (recipient === visitor)
             throw new Error("Choose someone other than yourself.");
           return await demo.act({
