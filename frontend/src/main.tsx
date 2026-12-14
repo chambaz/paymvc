@@ -3,17 +3,17 @@ import "./lib/zod-config";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { App } from "./app";
-import { parseDeployment } from "./chain/config";
+import { deploymentUrl, deploymentForBrowser } from "@chain/browser";
 import "./styles.css";
 
 const root = createRoot(document.getElementById("root")!);
 async function boot() {
   const response = await fetch(
-    import.meta.env.VITE_DEPLOYMENT_URL ?? "/deployment.json",
+    import.meta.env.VITE_DEPLOYMENT_URL ?? deploymentUrl(),
     { cache: "no-store" },
   );
   if (!response.ok) throw new Error("Deployment configuration unavailable.");
-  const config = parseDeployment(await response.json());
+  const config = deploymentForBrowser(await response.json());
   const query = new QueryClient({
     defaultOptions: { queries: { staleTime: 5_000, retry: 1 } },
   });

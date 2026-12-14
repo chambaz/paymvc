@@ -4,7 +4,10 @@
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "module": "ESNext",
     "moduleResolution": "Bundler",
-    "paths": { "@/*": ["./src/*"] },
+    "paths": {
+      "@/*": ["../../../frontend/src/*"],
+      "@chain/*": ["./src/chain/*"]
+    },
     "jsx": "react-jsx",
     "strict": true,
     "noUncheckedIndexedAccess": true,
@@ -16,5 +19,12 @@
     "allowImportingTsExtensions": true,
     "types": ["vite/client", "node"]
   },
-  "include": ["src", "scripts", "tests", "*.ts"]
+  "include": [
+    "src",
+    "scripts",
+    "tests",
+    "*.ts",
+    "../../../frontend/src",
+    "../../../frontend/vite.ts"
+  ]
 }

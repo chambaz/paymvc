@@ -50,11 +50,7 @@ const sessionSchema = z.object({
 });
 export type Session = z.infer<typeof sessionSchema>;
 export type Intent = z.infer<typeof intentSchema>;
-export function parseAmount(input: string) {
-  if (!amount.safeParse(input).success)
-    throw new Error("Enter a whole amount from 1 to 1,000,000.");
-  return BigInt(input);
-}
+export { parseAmount } from "@paymvc/frontend/amount";
 /** Check an intent before it is signed. Saved intents are checked by loadSession. */
 export function parseIntent(input: Intent) {
   if (!intentSchema.safeParse(input).success)

@@ -1,3 +1,4 @@
+import { targets } from "../../../targets.ts";
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowDownLeftIcon,
@@ -20,78 +21,31 @@ export { shortAddress, type Row };
 /** The project landing page, linked from the logo. */
 const landingUrl = import.meta.env.VITE_LANDING_URL || "http://127.0.0.1:5170";
 
-/**
- * Every implementation, in selector order. `url` opens that implementation.
- * Hosted builds set the VITE_*_URL variables.
- */
-export const implementations = [
-  {
-    id: "ethereum",
-    name: "Ethereum",
-    framework: "Foundry",
-    url:
-      import.meta.env.VITE_ETHEREUM_URL ||
-      "http://127.0.0.1:5173?network=ethereum",
-  },
-  {
-    id: "base",
-    name: "Base",
-    framework: "Foundry",
-    url: import.meta.env.VITE_BASE_URL || "http://127.0.0.1:5177?network=base",
-  },
-  {
-    id: "robinhood",
-    name: "Robinhood",
-    framework: "Foundry",
-    url:
-      import.meta.env.VITE_ROBINHOOD_URL ||
-      "http://127.0.0.1:5187?network=robinhood",
-  },
-  {
-    id: "monad",
-    name: "Monad",
-    framework: "Foundry",
-    url:
-      import.meta.env.VITE_MONAD_URL || "http://127.0.0.1:5179?network=monad",
-  },
-  {
-    id: "solana-anchor",
-    name: "Solana",
-    framework: "Anchor",
-    url: import.meta.env.VITE_SOLANA_ANCHOR_URL || "http://127.0.0.1:5175",
-  },
-  {
-    id: "solana-pinocchio",
-    name: "Solana",
-    framework: "Pinocchio",
-    url: import.meta.env.VITE_SOLANA_PINOCCHIO_URL || "http://127.0.0.1:5191",
-  },
-  {
-    id: "sui",
-    name: "Sui",
-    framework: "Move",
-    url: import.meta.env.VITE_SUI_URL || "http://127.0.0.1:5183",
-  },
-  {
-    id: "aptos",
-    name: "Aptos",
-    framework: "Move",
-    url: import.meta.env.VITE_APTOS_URL || "http://127.0.0.1:5185",
-  },
-  {
-    id: "stellar",
-    name: "Stellar",
-    framework: "Soroban",
-    url: import.meta.env.VITE_STELLAR_URL || "http://127.0.0.1:5181",
-  },
-  {
-    id: "thruput",
-    name: "Thruput",
-    framework: "Rust",
-    url: import.meta.env.VITE_THRUPUT_URL || "http://127.0.0.1:5189",
-  },
-] as const;
-export type ImplementationId = (typeof implementations)[number]["id"];
+type Destination = (typeof targets)[number]["destinations"][number];
+export type ImplementationId = Destination["id"];
+const urls: Record<ImplementationId, string | undefined> = {
+  ethereum: import.meta.env.VITE_ETHEREUM_URL,
+  base: import.meta.env.VITE_BASE_URL,
+  robinhood: import.meta.env.VITE_ROBINHOOD_URL,
+  monad: import.meta.env.VITE_MONAD_URL,
+  "solana-anchor": import.meta.env.VITE_SOLANA_ANCHOR_URL,
+  "solana-pinocchio": import.meta.env.VITE_SOLANA_PINOCCHIO_URL,
+  sui: import.meta.env.VITE_SUI_URL,
+  aptos: import.meta.env.VITE_APTOS_URL,
+  stellar: import.meta.env.VITE_STELLAR_URL,
+  thruput: import.meta.env.VITE_THRUPUT_URL,
+};
+export const implementations = targets.flatMap(
+  ({ framework, service, destinations }) =>
+    destinations.map(({ id, name, port }) => ({
+      id,
+      name,
+      framework,
+      url:
+        urls[id] ||
+        `http://127.0.0.1:${port}${service === "evm" ? `?network=${id}` : ""}`,
+    })),
+);
 
 export interface Contact {
   address: string;

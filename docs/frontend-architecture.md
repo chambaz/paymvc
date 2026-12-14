@@ -1,48 +1,21 @@
 # Frontend architecture
 
-The repository is the unit of development. Move shared UI to `frontend/` and
-shared test inputs to `conformance/`. Keep each native client in its own
-implementation. During the move, apply fixes to all remaining copies and
-run the browser tests against both layouts. Keep unrelated UI changes out
-of migration pull requests.
-
-Every implementation uses the same React and TypeScript layout. Shared files are identical in every implementation. Chain-specific code is in `src/chain/` and `src/app.tsx` only. The EVM implementation also has `src/networks/`, which configures its four networks. To compare two chains, compare those two places.
+One React application compiles against one implementation at a time. From the
+repository root, run `npm ci`, then `npm run dev -w @paymvc/solana-anchor`.
+To compare the other Solana client, run `npm run dev -w @paymvc/solana-pinocchio`
+in another terminal. They use different ports, caches and deployment records.
 
 ## Layout
 
-```text
-src/
-  main.tsx                    loads the deployment record and renders App
-  app.tsx                     connects the chain module to the shared view (chain-specific)
-  hooks/use-demo.ts           session, queries, writes, and recovery (shared)
-  components/                 the whole interface; no chain code (shared)
-    payments-view.tsx         the page: header, setup, and dashboard
-    payment-dialog.tsx        the Send and Request dialog
-    reset-dialog.tsx          Reset Demo and its confirmation
-    feedback.tsx              progress, notices, errors, and recovery actions
-    entry-summary.tsx         one activity row
-    address.tsx               short addresses and the copy button
-    theme-toggle.tsx
-    ui/                       shadcn/ui components
-  chain/                      all chain code: keys, signing, reads, writes (chain-specific)
-    config.ts
-    session.ts
-    transactions.ts
-    payments.ts
-    errors.ts                 user-facing error messages
-    generated/                bindings generated from the contract build
-    recovery.ts               the bounded recheck policy (shared)
-  lib/utils.ts                (shared)
-  lib/zod-config.ts           turns off Zod's eval test for the CSP (shared)
-  styles.css                  (shared)
-index.html                    the page head: icons and link preview tags (shared)
-public/
-  theme.js                    applies the saved theme before render (shared)
-  favicon.svg, favicon.ico,   the site icons, made in web/ (shared)
-  apple-touch-icon.png
-```
-
-`src/chain/generated/` holds the ABI, IDL client, or CLI bindings for the contract. Never edit it by hand; regenerate it from the contract build.
+- `frontend/src/` contains the application, views, input rules and query hooks.
+- `implementations/<chain>/<framework>/src/chain/` contains the concrete SDK calls.
+- `targets.ts` lists services, networks, ports and public deployment files.
+- `frontend/vite.ts` resolves `@chain` to the chosen workspace and `@` to
+  `frontend/src`. Each workspace's `tsconfig.json` checks the same source
+  against its own SDK types. Native scripts use relative imports.
+- The workspace owns its environment, output, tests and native toolchain.
+  A frontend build uses committed bindings. The root Dockerfile selects one
+  service and serves its `dist/` with that service's Caddy template.
 
 ## Data flow
 
@@ -62,7 +35,7 @@ Each implementation exports the same names. A chain can add helpers, but it must
 | `session.ts`      | `Session`, `Intent`, `newSession`, `loadSession`, `saveSession`, `accountFor`, `parseAmount`, `operationId`                                                            | Create, validate, and store the disposable wallet and its transaction journal. Validate amounts. Create operation IDs.      |
 | `transactions.ts` | `transact`, `Progress`, `UnknownOutcome`, `BroadcastUnavailable`, `ResultPending`, `RevertedTransaction`, and `ExpiredTransaction` (or `ReplacedTransaction` on EVM)   | Sign, save before broadcast, broadcast, confirm, and reconcile. See [transaction recovery](recovery.md).                    |
 | `payments.ts`     | `payments(config, session, persist, progress)` returning `{ setup, execute }`, `verifyDeployment`, `fundingBudget`, `FundingRequired`, `readContacts`, `readDashboard` | Register, send, request, approve, and decline, and verify each effect. Read contacts, balance, and activity.                |
-| `recovery.ts`     | `recheckOnce`                                                                                                                                                          | One automatic recheck, then explicit user action. Shared.                                                                   |
+| `browser.ts`      | `deploymentUrl`, `deploymentForBrowser`, `networkDetails`, `recipientAddress`, `sameAddress`, `creationId`, `requestState`, `needsRecheck`                             | Select the deployment, validate addresses and interpret native IDs and states.                                              |
 
 ### `transact`
 
@@ -87,20 +60,8 @@ The key never leaves the browser. It never appears in logs, URLs, API calls, err
 
 ## Shared files
 
-These files must be identical in every implementation:
-
-- `src/hooks/use-demo.ts`
-- every file in `src/components/`
-- `src/chain/recovery.ts`
-- `scripts/validate-manifest.ts`, which checks `implementation.json` and the evidence files
-- `src/lib/utils.ts`
-- `src/lib/zod-config.ts`, which `src/main.tsx` imports first
-- `src/styles.css`
-- `index.html`, which holds the icon links and the link preview tags
-- `public/theme.js`
-- `public/favicon.svg`, `public/favicon.ico`, and `public/apple-touch-icon.png`, copies of the files that `web/scripts/assets.mjs` makes
-- `LICENSE` and `NOTICE.md`, copies of the files at the repository root
-
-`Caddyfile.template`, the hosted site's headers, is a copy of `web/Caddyfile.template`. Only the RPC hosts in `connect-src` differ.
-
-A change to one of these files must be applied to every implementation in the same pull request. `node conformance/verify.mjs` checks them: run it from the repository root to check every implementation, or from one implementation folder to check that folder.
+Edit `frontend/` once. Run `npm test` and `npm run check` at the repository
+root and test each affected implementation. Keep native signing, instruction
+construction, account lists and proof of effects in the implementation.
+The browser imports no other workspace's chain code. The selector navigates
+to a different site; it does not load a second SDK.
