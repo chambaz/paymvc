@@ -17,7 +17,7 @@ import {
 import { signerFor, type Session } from "../../src/chain/session";
 import { transact } from "../../src/chain/transactions";
 import { tokenAddress } from "../../src/chain/payments";
-import type { ScenarioDriver, User } from "../conformance/scenario";
+import type { ScenarioDriver, User } from "../../../../../conformance/scenario";
 
 /** Funds a displayed wallet address before Start demo. */
 export type Fund = (owner: Address) => Promise<void>;

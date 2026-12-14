@@ -7,7 +7,10 @@ import { parseDeployment, deploymentKey } from "../../src/chain/config";
 import { accountFor, newSession, type Session } from "../../src/chain/session";
 import { payments } from "../../src/chain/payments";
 import { transact } from "../../src/chain/transactions";
-import { canonicalScenario, type User } from "../conformance/scenario";
+import {
+  canonicalScenario,
+  type User,
+} from "../../../../../conformance/scenario";
 import { recordEvidence, type Viewport } from "../../scripts/evidence";
 
 const live = process.env.LIVE === "1";

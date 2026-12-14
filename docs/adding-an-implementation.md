@@ -13,7 +13,7 @@ implementations/<chain>/<framework>/
 For example, `implementations/solana/anchor`. The folder contains everything for that chain:
 
 - the contract or program, and its tests
-- the React frontend, with its own signing, reads, and writes
+- the native TypeScript for signing, reads and writes
 - deployment scripts and the public deployment record
 - unit, browser, and live-testnet tests
 - a README and an `implementation.json` manifest
@@ -47,25 +47,13 @@ When a network gets a second framework, rename its first implementation to the l
 
 ### 1. Start from an existing implementation
 
-Copy the implementation closest to your chain. Keep the file layout from [frontend architecture](frontend-architecture.md).
-
-These files are shared. Copy them without changes:
-
-- `src/hooks/use-demo.ts`
-- every file in `src/components/`
-- `src/chain/recovery.ts`
-- `scripts/validate-manifest.ts`, which checks `implementation.json` and the evidence files
-- `src/lib/utils.ts`
-- `src/lib/zod-config.ts`, which `src/main.tsx` imports first
-- `src/styles.css`
-- `index.html`, which holds the icon links and the link preview tags
-- `public/theme.js`
-- `public/favicon.svg`, `public/favicon.ico`, and `public/apple-touch-icon.png`, copies of the files that `web/scripts/assets.mjs` makes
-- `tests/conformance/*`
-- `implementation.schema.json` and `evidence.schema.json`
-- `LICENSE` and `NOTICE.md`, copies of the files at the repository root
-
-If a shared file must change, change it in every implementation in the same pull request.
+Use the closest native implementation as a guide. Create a private package in
+`implementations/<chain>/<framework>/`. Declare its SDK dependencies and
+`@paymvc/frontend` in `package.json`. Run `npm install` at the root. Keep the
+license, notices, native scripts, deployment record and tests in the workspace.
+Import the [shared application](frontend-architecture.md) through the Vite
+configuration. Map `@chain/*` to `src/chain/*` in `tsconfig.json` and include
+the shared sources. Use the root scenario and schemas in `conformance/`.
 
 ### 2. Write the contract
 
@@ -80,7 +68,7 @@ Write contract tests for authorization and failure paths, not only the happy pat
 
 ### 3. Write the chain module
 
-Replace the contents of `src/chain/` with your chain's code. Keep the same module names and exports. `src/app.tsx` connects the chain module to the shared view.
+Replace the contents of `src/chain/` with your chain's code. Keep the same module names and exports. `frontend/src/app.tsx` connects the chain module to the shared view.
 
 Follow [transaction recovery](recovery.md). Save each signed transaction before you broadcast it. Never issue a second payment when the outcome of the first is unknown.
 
@@ -91,12 +79,12 @@ Follow [transaction recovery](recovery.md). Save each signed transaction before 
 - Commit the public deployment record (for example `public/deployment.json`). Never commit keys.
 - Verify the deployment in the browser before the first write: network identity, contract code, and token settings.
 - Link a faucet. If the faucet needs sign-in or has limits, say so in your README.
-- Add `railpack.json` with `"provider": "node"`. The hosted site is the static frontend build, so contract files such as `Cargo.toml` must not change how it builds.
+- Build from the repository root with `docker build --build-arg RAILWAY_SERVICE_NAME=<service> .`. Serve the image and check it with `node conformance/preview.mjs <service> <url>`.
 - Copy `web/Caddyfile.template` and add your public RPC hosts to `connect-src`. Change nothing else. The browser blocks calls to any other host. To check, serve the build with this file and look for Content Security Policy errors in the browser console.
 
 ### 5. Add the chain to the selector
 
-Every implementation's selector lists all implementations. Add yours to the `implementations` list in `src/components/payments-view.tsx`, with its selector variable (see [names](#names)) and a local port, and copy the changed file to every implementation. Put implementations on one network next to each other, in alphabetical order of framework. Then:
+Add the service, workspace path, destinations, ports and deployment records to `targets.ts`. Add the selector variable to `frontend/src/components/payments-view.tsx` and `Dockerfile`. Then:
 
 - Add your destination to the `switching.spec.ts` browser test in each implementation, and to the destination list in Thruput's selector test (`tests/e2e/payments.spec.ts`).
 - Set the selector variable to your hosted address in the hosting settings of every implementation's site. On Railway, these are service variables. The landing page links each network to its newest implementation with `VITE_<NETWORK>_URL`; add or update it as described in step 8.
@@ -157,7 +145,7 @@ Write a README with these sections:
 7. Verification
 8. References
 
-Add `implementation.json`. It must validate against `implementation.schema.json`.
+Add `implementation.json`. It must validate against `conformance/manifest.schema.json`.
 
 ### 9. Add CI
 

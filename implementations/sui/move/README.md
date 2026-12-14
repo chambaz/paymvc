@@ -136,13 +136,13 @@ npm run test:live:browser
 
 The deployment wallet funds each user: 0.15 SUI per user for the chain script and 0.13 SUI per user for browser acceptance. One user spends about 0.03 SUI in the scenario, so a full run (chain, desktop, and mobile) needs about 0.85 SUI. The chain script resumes saved steps. Browser acceptance creates fresh users and runs desktop and mobile sequentially.
 
-Both commands write `evidence/testnet.json` in the [evidence format](evidence.schema.json). `test:live` replaces the `chain` result, and `test:live:browser` replaces the result for each viewport. Results for the same deployment stay in the file; a new deployment starts a new file. `npm run check` validates every evidence file.
+Both commands write `evidence/testnet.json` in the [evidence format](../../../conformance/evidence.schema.json). `test:live` replaces the `chain` result, and `test:live:browser` replaces the result for each viewport. Results for the same deployment stay in the file; a new deployment starts a new file. `npm run check` validates every evidence file.
 
 Run live tests from a clean working tree, so that `revision` is the tested commit. If this folder has uncommitted changes outside `evidence/`, the result goes to `.local/evidence-testnet.json` instead. Local runs (`LOCAL=1 npm run test:live` with `npm run local` running, and the canonical browser test in `npm run test:e2e`) write `.local/evidence-localnet.json`.
 
 Private user keys stay in `.local/`. Evidence contains no keys or signed transactions. Browser traces, video, and screenshots are disabled for wallet tests to keep keys out of diagnostic artifacts.
 
-`npm run test:conformance` compares the shared files, the test snapshots, and the committed evidence with the repository, so it runs only inside the repository. The local unit and browser suites do not need the repository.
+`npm run test:conformance` checks the deployment records, evidence, and the committed evidence with the repository, so it runs only inside the repository. The local unit and browser suites do not need the repository.
 
 ## 8. References
 

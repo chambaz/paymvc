@@ -7,6 +7,7 @@ export const targets = [
     destinations: [
       {
         id: "ethereum",
+        chainId: 11155111,
         name: "Ethereum",
         port: 5173,
         network: "ethereum",
@@ -14,6 +15,7 @@ export const targets = [
       },
       {
         id: "base",
+        chainId: 84532,
         name: "Base",
         port: 5177,
         network: "base",
@@ -21,6 +23,7 @@ export const targets = [
       },
       {
         id: "robinhood",
+        chainId: 46630,
         name: "Robinhood",
         port: 5187,
         network: "robinhood",
@@ -28,6 +31,7 @@ export const targets = [
       },
       {
         id: "monad",
+        chainId: 10143,
         name: "Monad",
         port: 5179,
         network: "monad",

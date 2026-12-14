@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "preview": "vite preview --host 127.0.0.1",
-    "check": "tsc --noEmit && prettier --check . && cargo fmt --all --check && cargo clippy --workspace --all-targets --locked -- -D warnings && tsx scripts/validate-manifest.ts",
+    "check": "tsc --noEmit && prettier --check . && cargo fmt --all --check && cargo clippy --workspace --all-targets --locked -- -D warnings && node ../../../conformance/verify.mjs",
     "format": "prettier --write . && cargo fmt",
     "build": "tsc --noEmit && vite build",
     "test": "cargo test --workspace --locked && vitest run",
@@ -37,8 +37,6 @@
     "tsx": "4.23.15",
     "typescript": "7.0.2",
     "vite": "8.3.6",
-    "vitest": "5.1.0",
-    "ajv": "8.20.0",
-    "ajv-formats": "3.0.1"
+    "vitest": "5.1.0"
   }
 }

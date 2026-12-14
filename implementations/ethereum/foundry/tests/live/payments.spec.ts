@@ -27,7 +27,10 @@ import {
 import { deploymentKey } from "../../src/chain/config";
 import { accountFor, type Session } from "../../src/chain/session";
 import { transact } from "../../src/chain/transactions";
-import { canonicalScenario, type User } from "../conformance/scenario";
+import {
+  canonicalScenario,
+  type User,
+} from "../../../../../conformance/scenario";
 
 const privatePath = join(liveDirectory, "canonical-browser");
 mkdirSync(privatePath, { recursive: true, mode: 0o700 });

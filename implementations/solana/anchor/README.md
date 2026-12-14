@@ -165,7 +165,7 @@ cargo clippy --all-targets --all-features --locked -- -D warnings
 
 Build the program before tests. The contract tests in `programs/paymvc/tests/payments.rs` run the actual SBPF program in LiteSVM. [docs/testing.md](../../../docs/testing.md#contract-tests) lists the contract cases, and `contractTests` in `implementation.json` maps each case to its tests. Case C05 is excluded, because the program has no paged read. The client reads the directory and activity accounts directly, so no instruction takes a limit. The native tests cover the mint settings, a second initialization, substituted profiles, mints, and token accounts with their exact errors, directory and activity pages under concurrent writes, a closed token account, and the compute units of each instruction. The tests do not check the events. Unit tests are in `tests/unit/`. Browser tests in `tests/e2e/` use real validator transactions and independent A/B sessions. Run browser suites one at a time. Traces and videos are off to keep keys out of artifacts. Local tests do not prove public-testnet acceptance.
 
-This directory can be copied on its own. `npm run test:conformance` compares the shared files, the test snapshots, and the committed evidence with the repository, so it runs only inside the repository. Production code never imports sibling implementations.
+This directory can be copied on its own. `npm run test:conformance` checks the deployment records, evidence, and the committed evidence with the repository, so it runs only inside the repository. Production code never imports sibling implementations.
 
 ### Live evidence
 
@@ -177,7 +177,7 @@ npm run test:live:browser  # the scenario in the browser, desktop and mobile
 ```
 
 - The deployer in `.local/deployer.json` funds each user with the app's funding budget (0.05 SOL). A full run (chain and two viewports) creates six users and needs about 0.3 SOL plus fees.
-- The commands write `evidence/devnet.json` in the format of `evidence.schema.json`. `test:live` replaces `chain`. `test:live:browser` replaces `browser`. A command keeps the other section only while the deployment is the same.
+- The commands write `evidence/devnet.json` in the format of `../../../conformance/evidence.schema.json`. `test:live` replaces `chain`. `test:live:browser` replaces `browser`. A command keeps the other section only while the deployment is the same.
 - Run from a commit with no uncommitted changes in this folder (`evidence/` excepted), so that `revision` is the tested code. Otherwise the commands write `.local/evidence-devnet.json` instead.
 - `LOCAL=1` runs against `npm run local` and writes `.local/evidence-localnet.json`. Start `npm run local` before `LOCAL=1 npm run test:live`. The browser command starts it if it is not running.
 - `LIVE_RUN=name` uses new users for `test:live`. Private sessions and signed transactions stay in `.local`. Evidence holds no keys, signed transactions, or browser profiles. `npm run check` validates every evidence file.

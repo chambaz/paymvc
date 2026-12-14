@@ -40,7 +40,12 @@ npm --prefix web ci
 npm run web
 ```
 
-`npm run verify` checks that the shared files are identical in every implementation.
+The [shared application](frontend/src/app.tsx) uses one chain per build.
+Follow a click through [useDemo](frontend/src/hooks/use-demo.ts) to the selected
+workspace's `src/chain/payments.ts`. Compare those files to see how the platforms differ.
+
+At the repository root, `npm run check` verifies the inventory, test mappings,
+deployment records and evidence. `npm test` runs the shared tests.
 
 To run another implementation, follow its README. Start each frontend that you want the implementation selector to reach.
 

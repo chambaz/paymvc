@@ -1,7 +1,7 @@
+import { validateEvidence } from "../../../../conformance/validate";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
-import Ajv from "ajv";
 import type { Address } from "@solana/kit";
 import { pda, type Deployment } from "../src/chain/config";
 import { readAccount } from "../src/chain/payments";
@@ -18,18 +18,6 @@ export type Run = {
   transactions: Step[];
 };
 type Section = { chain: Run } | { browser: Run[] };
-
-/** Check evidence against the local copy of the shared schema. */
-export function validateEvidence(evidence: unknown, path: string) {
-  const validate = new Ajv({
-    strict: true,
-    formats: {
-      "date-time": (value: string) => !Number.isNaN(Date.parse(value)),
-    },
-  }).compile(JSON.parse(readFileSync("evidence.schema.json", "utf8")));
-  if (!validate(evidence))
-    throw new Error(`${path} is invalid: ${JSON.stringify(validate.errors)}`);
-}
 
 const git = (...args: string[]) =>
   execFileSync("git", args, { encoding: "utf8" }).trim();
@@ -77,7 +65,13 @@ export async function writeEvidence(c: Deployment, section: Section) {
   const manifest = JSON.parse(readFileSync("implementation.json", "utf8"));
   const deployment = { program: c.program, mint: await pda(c, "mint") };
   // Check this implementation only. Evidence files are results, not tested code.
-  const dirty = git("status", "--porcelain", "--", ".", ":!evidence");
+  const dirty = git(
+    "status",
+    "--porcelain",
+    "--",
+    ":/",
+    ":(top,exclude)implementations/*/*/evidence/*.json",
+  );
   const draft = c.network === "localnet" || dirty !== "";
   const path = draft
     ? `.local/evidence-${c.network}.json`

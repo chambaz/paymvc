@@ -27,7 +27,10 @@ import {
   type Session,
 } from "../../src/chain/session";
 import { payments, readDashboard } from "../../src/chain/payments";
-import { canonicalScenario, type User } from "../conformance/scenario";
+import {
+  canonicalScenario,
+  type User,
+} from "../../../../../conformance/scenario";
 
 const config = parseDeployment(
   JSON.parse(await readFile("public/local.json", "utf8")),

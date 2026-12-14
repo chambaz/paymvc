@@ -6,7 +6,10 @@ import {
   type Viewport,
 } from "../../scripts/evidence";
 import { existsSync, readFileSync, writeFileSync, renameSync } from "node:fs";
-import { canonicalScenario, type User } from "../conformance/scenario";
+import {
+  canonicalScenario,
+  type User,
+} from "../../../../../conformance/scenario";
 import { parseDeployment, server, deploymentKey } from "../../src/chain/config";
 import {
   accountFor,

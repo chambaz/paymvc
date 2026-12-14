@@ -29,7 +29,10 @@ import {
   save,
   transferCredits,
 } from "../../scripts/transfers";
-import { canonicalScenario, type User } from "../conformance/scenario";
+import {
+  canonicalScenario,
+  type User,
+} from "../../../../../conformance/scenario";
 
 // The default suite uses the local node from `npm run local`. LIVE=1 uses Futurenet.
 const live = process.env.LIVE === "1";

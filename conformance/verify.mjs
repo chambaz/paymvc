@@ -1,95 +1,40 @@
 import { execFileSync } from "node:child_process";
 import { readFile, readdir } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { join, relative, resolve } from "node:path";
 import { caseIds, checkContractTests } from "./contract-tests.mjs";
 
-// Checks that each implementation's shared files match. Run it from one
-// implementation folder to check that folder, or from the repository root to
-// check every implementation.
+import { targets } from "../targets.ts";
+import { checkFiles, checkIdentity, checkInventory } from "./inventory.mjs";
+import { validateEvidence, validateManifest } from "./validate.ts";
+
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
-const migrated = new Set([
-  "implementations/aptos/move",
-  "implementations/ethereum/foundry",
-  "implementations/solana/anchor",
-  "implementations/solana/pinocchio",
-  "implementations/stellar/soroban",
-  "implementations/sui/move",
-  "implementations/thruput/rust",
-]);
-const reference = join(root, "frontend");
-const legacy = join(root, "implementations/thruput/rust");
-
-// Local copies of the test contract. They keep a copied folder runnable.
-const snapshots = [
-  ["conformance/scenario.ts", "tests/conformance/scenario.ts"],
-  ["conformance/recovery.test.ts", "tests/conformance/recovery.test.ts"],
-  ["conformance/manifest.schema.json", "implementation.schema.json"],
-  ["conformance/evidence.schema.json", "evidence.schema.json"],
-  // A copied folder keeps the license and the third-party notices.
-  ["LICENSE", "LICENSE"],
-  ["NOTICE.md", "NOTICE.md"],
-];
-
-// Every file in src/components/ is shared view code.
-const components = async (folder) =>
-  (
-    await readdir(join(folder, "src/components"), {
-      recursive: true,
-      withFileTypes: true,
-    }).catch(() => [])
-  )
-    .filter((entry) => entry.isFile())
-    .map((entry) =>
-      relative(folder, join(entry.parentPath, entry.name)).replaceAll(
-        "\\",
-        "/",
-      ),
-    );
-
-// Presentation and policy code that every implementation shares unchanged.
-const shared = [
-  "src/hooks/use-demo.ts",
-  "src/lib/utils.ts",
-  "src/lib/zod-config.ts",
-  "src/styles.css",
-  "index.html",
-  "public/theme.js",
-  "public/favicon.svg",
-  "public/favicon.ico",
-  "public/apple-touch-icon.png",
-  ...(await components(reference)),
-];
-
 const read = (path) => readFile(path, "utf8").catch(() => undefined);
-const sameBytes = async (a, b) => {
-  const [left, right] = await Promise.all([readFile(a), readFile(b)]);
-  return left.equals(right);
-};
-
-async function implementations() {
-  const cwd = process.cwd();
-  if (cwd !== root) {
-    if ((await read(join(cwd, "implementation.json"))) === undefined) {
-      console.error(
-        "Run this check from the repository root or from an implementation folder.",
-      );
-      process.exit(1);
-    }
-    return [cwd];
-  }
-  const folders = [];
-  for (const chain of await readdir(join(root, "implementations")))
-    for (const framework of await readdir(join(root, "implementations", chain)))
-      folders.push(join(root, "implementations", chain, framework));
-  // A folder is an implementation when it has a manifest.
-  const manifests = await Promise.all(
-    folders.map((folder) => read(join(folder, "implementation.json"))),
-  );
-  return folders.filter((_, index) => manifests[index] !== undefined);
-}
-
 const failures = [];
+const folders = [];
+for (const chain of await readdir(join(root, "implementations"))) {
+  for (const entry of await readdir(join(root, "implementations", chain), {
+    withFileTypes: true,
+  })) {
+    if (entry.isDirectory())
+      folders.push(`implementations/${chain}/${entry.name}`);
+  }
+}
+failures.push(...checkInventory(folders));
+const destinations = targets.flatMap((site) => site.destinations);
+for (const field of ["id", "port"]) {
+  if (new Set(destinations.map((d) => d[field])).size !== destinations.length)
+    failures.push(`Duplicate selector ${field}`);
+}
+const selected = targets.filter(
+  (target) =>
+    process.cwd() === root ||
+    process.cwd() === join(root, "implementations", target.path),
+);
+if (!selected.length)
+  throw new Error(
+    "Run from the repository root or an implementation directory.",
+  );
 
 // Each site serves the landing page's Caddy configuration. Only the RPC hosts
 // in `connect-src` change.
@@ -198,21 +143,33 @@ function checkEvidence(path, text) {
 }
 // Every implementation maps each contract case in docs/testing.md to its tests.
 const cases = caseIds(await read(join(root, "docs/testing.md")));
-for (const folder of await implementations()) {
+for (const target of selected) {
+  const folder = join(root, "implementations", target.path);
+  const manifest = JSON.parse(await read(join(folder, "implementation.json")));
+  validateManifest(manifest, folder);
+  if (manifest.id !== target.path.replace("/", "-"))
+    failures.push(`Wrong manifest ID: ${target.path}`);
+
   const name = relative(root, folder);
-  failures.push(
-    ...(await checkContractTests(
-      name,
-      folder,
-      JSON.parse(await read(join(folder, "implementation.json"))),
-      cases,
-    )),
-  );
-  for (const [canonical, local] of snapshots)
-    if (
-      (await read(join(folder, local))) !== (await read(join(root, canonical)))
-    )
-      failures.push(`${name}/${local} differs from ${canonical}`);
+  for (const file of ["LICENSE", "NOTICE.md"]) {
+    if ((await read(join(folder, file))) !== (await read(join(root, file))))
+      failures.push(`${name}/${file} differs from the repository copy`);
+  }
+  const expectedRecords = new Set(target.destinations.map((d) => d.record));
+  if (expectedRecords.size !== target.destinations.length)
+    failures.push(`${name}: duplicate deployment record`);
+  for (const file of await readdir(join(folder, "deployments")).catch(
+    () => [],
+  )) {
+    if (file.endsWith(".json") && !expectedRecords.has(`deployments/${file}`))
+      failures.push(`${name}: unexpected deployment ${file}`);
+  }
+  if (
+    !expectedRecords.has("public/deployment.json") &&
+    (await read(join(folder, "public/deployment.json")))
+  )
+    failures.push(`${name}: unexpected public deployment`);
+  failures.push(...(await checkContractTests(name, folder, manifest, cases)));
   if (
     withoutRpcHosts(await read(join(folder, "Caddyfile.template"))) !==
     caddyfile
@@ -231,44 +188,48 @@ for (const folder of await implementations()) {
       failures.push(
         `${name}/Caddyfile.template connect-src does not allow ${origin}`,
       );
-  for (const file of await readdir(join(folder, "evidence")).catch(() => []))
-    if (file.endsWith(".json"))
-      failures.push(
-        ...checkEvidence(
-          `${name}/evidence/${file}`,
-          await read(join(folder, "evidence", file)),
-        ),
+  const files = await readdir(join(folder, "evidence")).catch(() => []);
+  failures.push(
+    ...checkFiles(target, files).map((message) => `${name}: ${message}`),
+  );
+  for (const destination of target.destinations) {
+    const file = `${destination.network}.json`;
+    if (!files.includes(file)) continue;
+    const path = `${name}/evidence/${file}`;
+    const text = await read(join(root, path));
+    const evidence = JSON.parse(text);
+    validateEvidence(evidence, path);
+    const record = JSON.parse(await read(join(folder, destination.record)));
+    if (target.service.startsWith("solana-")) {
+      const { pda, parseDeployment } = await import(
+        pathToFileURL(join(folder, "src/chain/config.ts"))
       );
-  for (const file of ["src/chain/recovery.ts", "scripts/validate-manifest.ts"])
-    if (!(await sameBytes(join(folder, file), join(legacy, file))))
-      failures.push(`${name}/${file} differs`);
-  if (migrated.has(name)) {
-    if (!(await read(join(folder, "src/chain/browser.ts"))))
-      failures.push(`${name}: missing browser functions`);
-    for (const file of [...shared, "src/app.tsx", "src/main.tsx"])
-      if ((await read(join(folder, file))) !== undefined)
-        failures.push(`${name}: stale ${file}`);
-    continue;
-  }
-  for (const file of shared)
+      if (
+        evidence.deployment.mint !==
+        (await pda(parseDeployment(record), "mint"))
+      )
+        failures.push(`${path}: wrong credit mint`);
+    }
+    failures.push(
+      ...checkIdentity(manifest, destination, record, evidence).map(
+        (message) => `${path}: ${message}`,
+      ),
+    );
+    failures.push(...checkEvidence(path, text));
+    if (evidence.browser?.length !== 2)
+      failures.push(`${path}: expected exactly two browser runs`);
     if (
-      !(await sameBytes(
-        join(folder, file),
-        join(
-          [
-            "src/components/payments-view.tsx",
-            "src/hooks/use-demo.ts",
-          ].includes(file)
-            ? legacy
-            : reference,
-          file,
-        ),
-      ).catch(() => false))
-    )
-      failures.push(`${name}/${file} differs from the shared application`);
-  for (const file of await components(folder))
-    if (!shared.includes(file))
-      failures.push(`${name}/${file} is not in the shared application`);
+      manifest.status === "conformant" ||
+      process.argv.includes("--release")
+    ) {
+      if (
+        [evidence.chain, ...(evidence.browser ?? [])].some(
+          (run) => run?.result !== "passed",
+        )
+      )
+        failures.push(`${path}: a required run did not pass`);
+    }
+  }
 }
 if (!history)
   failures.push(
@@ -278,4 +239,6 @@ if (failures.length) {
   console.error(failures.join("\n"));
   process.exit(1);
 }
-console.log("Shared files, test snapshots, and contract test cases match.");
+console.log(
+  "Implementation inventory, contract cases, RPC origins and evidence match.",
+);

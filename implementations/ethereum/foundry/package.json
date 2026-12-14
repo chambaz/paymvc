@@ -10,7 +10,7 @@
     "dev": "tsx scripts/dev.ts",
     "preview": "vite preview --host 127.0.0.1",
     "build": "tsc --noEmit && vite build",
-    "check": "tsc --noEmit && prettier --check . && forge fmt --check && forge build && npm run gas -- --check && tsx scripts/generate-abi.ts --check && tsx scripts/validate-manifest.ts",
+    "check": "tsc --noEmit && prettier --check . && forge fmt --check && forge build && npm run gas -- --check && tsx scripts/generate-abi.ts --check && node ../../../conformance/verify.mjs",
     "format": "prettier --write . && forge fmt",
     "gas": "forge snapshot",
     "test": "forge test && vitest run",
@@ -40,8 +40,6 @@
     "tsx": "4.23.15",
     "typescript": "7.0.2",
     "vite": "8.3.6",
-    "vitest": "5.1.0",
-    "ajv": "8.20.0",
-    "ajv-formats": "3.0.1"
+    "vitest": "5.1.0"
   }
 }

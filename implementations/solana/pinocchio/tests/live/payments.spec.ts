@@ -1,6 +1,6 @@
 import { test } from "@playwright/test";
 import { writeFileSync } from "node:fs";
-import { canonicalScenario } from "../conformance/scenario";
+import { canonicalScenario } from "../../../../../conformance/scenario";
 import { browserScenario } from "../e2e/driver";
 import { fund, liveDeployment } from "../../scripts/live-network";
 import { browserResults } from "../../scripts/live-directory";
