@@ -167,7 +167,7 @@ export const spec: __gh_client_contract.ContractSpec = {
       name: __gh_s("PayMVC"),
       vers: __gh_s("0.1.0"),
       throws: [
-        { selector: 0x960e1141659f0779n, ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { crate_name: __gh_s("paymvc"), major: __gh_s("0.1"), module_path: __gh_s("paymvc::implementation"), declared: __gh_s("PaymentError") } } },
+        { selector: 0x960e1141659f0779n, ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("paymvc"), major: __gh_s("0.1"), module_path: __gh_s("paymvc::implementation"), declared: __gh_s("PaymentError") }, args: [] } } },
       ],
       methods: [
         {
@@ -177,7 +177,7 @@ export const spec: __gh_client_contract.ContractSpec = {
             { name: __gh_s("before"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
             { name: __gh_s("limit"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
           ],
-          return_type: { v: __gh_contract_spec.ContractTypeKind.Vector, vector: { element: { v: __gh_contract_spec.ContractTypeKind.Named, named: { crate_name: __gh_s("paymvc"), major: __gh_s("0.1"), module_path: __gh_s("paymvc::implementation"), declared: __gh_s("Entry") } }, max_len: 4294967295n } },
+          return_type: { v: __gh_contract_spec.ContractTypeKind.Vector, vector: { element: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("paymvc"), major: __gh_s("0.1"), module_path: __gh_s("paymvc::implementation"), declared: __gh_s("Entry") }, args: [] } }, max_len: 4294967295n } },
           effect: __gh_client_contract.ContractMethodEffect.EffectReadOnly,
         },
         {
@@ -219,7 +219,7 @@ export const spec: __gh_client_contract.ContractSpec = {
             { name: __gh_s("from"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
             { name: __gh_s("operation"), ty: { v: __gh_contract_spec.ContractTypeKind.Array, array: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, len: 32n } } },
           ],
-          return_type: { v: __gh_contract_spec.ContractTypeKind.Option, option_inner: { v: __gh_contract_spec.ContractTypeKind.Named, named: { crate_name: __gh_s("paymvc"), major: __gh_s("0.1"), module_path: __gh_s("paymvc::implementation"), declared: __gh_s("Entry") } } },
+          return_type: { v: __gh_contract_spec.ContractTypeKind.Option, option_inner: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("paymvc"), major: __gh_s("0.1"), module_path: __gh_s("paymvc::implementation"), declared: __gh_s("Entry") }, args: [] } } },
           effect: __gh_client_contract.ContractMethodEffect.EffectReadOnly,
         },
         {
@@ -289,13 +289,14 @@ export const spec: __gh_client_contract.ContractSpec = {
       v: __gh_contract_spec.ContractTypeDefKind.TypeDefStruct,
       struct_def: {
         name: { crate_name: __gh_s("paymvc"), major: __gh_s("0.1"), module_path: __gh_s("paymvc::implementation"), declared: __gh_s("Entry") },
+        type_params: [],
         fields: [
           { name: __gh_s("from"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
           { name: __gh_s("to"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
           { name: __gh_s("operation"), ty: { v: __gh_contract_spec.ContractTypeKind.Array, array: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, len: 32n } } },
           { name: __gh_s("amount"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
-          { name: __gh_s("kind"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { crate_name: __gh_s("paymvc"), major: __gh_s("0.1"), module_path: __gh_s("paymvc::implementation"), declared: __gh_s("Kind") } } },
-          { name: __gh_s("state"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { crate_name: __gh_s("paymvc"), major: __gh_s("0.1"), module_path: __gh_s("paymvc::implementation"), declared: __gh_s("State") } } },
+          { name: __gh_s("kind"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("paymvc"), major: __gh_s("0.1"), module_path: __gh_s("paymvc::implementation"), declared: __gh_s("Kind") }, args: [] } } },
+          { name: __gh_s("state"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("paymvc"), major: __gh_s("0.1"), module_path: __gh_s("paymvc::implementation"), declared: __gh_s("State") }, args: [] } } },
         ],
       },
     },
@@ -350,7 +351,7 @@ export const spec: __gh_client_contract.ContractSpec = {
       fields: [
         { name: __gh_s("operation"), ty: { v: __gh_contract_spec.ContractTypeKind.Array, array: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, len: 32n } } },
         { name: __gh_s("amount"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
-        { name: __gh_s("kind"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { crate_name: __gh_s("paymvc"), major: __gh_s("0.1"), module_path: __gh_s("paymvc::implementation"), declared: __gh_s("Kind") } } },
+        { name: __gh_s("kind"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("paymvc"), major: __gh_s("0.1"), module_path: __gh_s("paymvc::implementation"), declared: __gh_s("Kind") }, args: [] } } },
       ],
     },
     {
@@ -371,7 +372,7 @@ export const spec: __gh_client_contract.ContractSpec = {
       ],
       fields: [
         { name: __gh_s("operation"), ty: { v: __gh_contract_spec.ContractTypeKind.Array, array: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, len: 32n } } },
-        { name: __gh_s("state"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { crate_name: __gh_s("paymvc"), major: __gh_s("0.1"), module_path: __gh_s("paymvc::implementation"), declared: __gh_s("State") } } },
+        { name: __gh_s("state"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("paymvc"), major: __gh_s("0.1"), module_path: __gh_s("paymvc::implementation"), declared: __gh_s("State") }, args: [] } } },
       ],
     },
   ],

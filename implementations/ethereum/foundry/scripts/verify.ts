@@ -29,7 +29,10 @@ export function verifySource(
         "--verifier",
         "sourcify",
       ],
-      { stdio: "inherit" },
+      {
+        stdio: process.env.RPC_URL ? "ignore" : "inherit",
+        env: { ...process.env, RPC_URL: undefined },
+      },
     );
     ok &&= result.status === 0;
   }

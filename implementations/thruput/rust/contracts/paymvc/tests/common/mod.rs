@@ -286,6 +286,15 @@ pub fn same_block_payments_conflict_only_per_account(
     a.run(&alice(), |a| a.send(&bob(), 1, &OP));
     a.run(&carol(), |a| a.send(&dave(), 2, &OP));
     a.conflict(&outsider(), |a| a.app().request(&bob(), 3, &OP));
+    a.conflict(&outsider(), |a| a.send(&bob(), 4, &OP2));
+    a.next_block();
+    a.run(&outsider(), |a| {
+        assert_eq!(a.credits().get_balance(), 100);
+        assert_eq!(a.credits().allowance(&outsider(), &a.address), 0);
+        assert_eq!(a.app().activity_count(&outsider()), 0);
+        assert_eq!(a.app().entry(&outsider(), &OP2), None);
+        a.send(&bob(), 4, &OP2);
+    });
     a.next_block();
     // The same request, sent again in the next block.
     a.run(&outsider(), |a| a.app().request(&bob(), 3, &OP));
@@ -295,9 +304,9 @@ pub fn same_block_payments_conflict_only_per_account(
     a.run(&carol(), |a| a.credits().transfer(&dave(), 1));
     a.next_block();
     a.run(&bob(), |a| {
-        assert_eq!(a.credits().get_balance(), 101);
+        assert_eq!(a.credits().get_balance(), 105);
         assert_eq!(a.credits().get_balance_of(&dave()), 104);
-        assert_eq!(a.app().activity_count(&bob()), 2);
+        assert_eq!(a.app().activity_count(&bob()), 3);
         assert_eq!(a.app().activity_count(&dave()), 1);
     });
 }
@@ -310,10 +319,15 @@ pub fn payments_and_request_lifecycle(
     let a = pair(env, app, token);
     a.run(&alice(), |a| {
         assert_eq!(a.app().entry(&alice(), &OP), None);
-        a.send(&bob(), 10, &OP);
         a.app().request(&bob(), 5, &OP2);
     });
     a.next_block();
+    a.run(&alice(), |a| a.send(&bob(), 10, &OP));
+    a.next_block();
+    a.run(&alice(), |a| {
+        assert_eq!(a.credits().get_balance(), 90);
+        assert_eq!(a.credits().get_balance_of(&bob()), 110);
+    });
     a.run(&bob(), |a| a.approve(&alice(), &OP2, 5));
     a.next_block();
     // A paid request is final.
@@ -335,13 +349,15 @@ pub fn payments_and_request_lifecycle(
         // The approval added no second row.
         assert_eq!(app.activity_count(&alice()), 2);
         assert_eq!(app.activity_count(&bob()), 2);
-        assert_eq!(
-            app.activity(&bob(), 2, ACTIVITY_PAGE),
-            [
-                entry(alice(), bob(), OP2, 5, Kind::Request, State::Paid),
-                entry(alice(), bob(), OP, 10, Kind::Transfer, State::Paid),
-            ]
-        );
+        for owner in [alice(), bob()] {
+            assert_eq!(
+                app.activity(&owner, 2, ACTIVITY_PAGE),
+                [
+                    entry(alice(), bob(), OP, 10, Kind::Transfer, State::Paid),
+                    entry(alice(), bob(), OP2, 5, Kind::Request, State::Paid),
+                ]
+            );
+        }
         assert_eq!(
             app.entry(&alice(), &OP),
             Some(entry(alice(), bob(), OP, 10, Kind::Transfer, State::Paid))
@@ -367,7 +383,9 @@ pub fn payments_need_the_payers_allowance(
     a.next_block();
     // An allowance from someone else does not let PayMVC spend the payer's credits.
     a.run(&alice(), |a| a.credits().adjust_allowance(&a.address, 10));
+    a.next_block();
     a.run(&bob(), |a| {
+        assert_eq!(a.credits().allowance(&alice(), &a.address), 10);
         assert_eq!(
             a.app().try_approve(&alice(), &OP).unwrap_err().try_as(),
             Some(ERC20Error::TooLarge)
@@ -508,6 +526,7 @@ pub fn same_block_resolutions_have_one_winner(
     a.run(&bob(), |a| {
         assert_eq!(a.credits().get_balance(), 80);
         assert_eq!(a.credits().get_balance_of(&alice()), 120);
+        assert_eq!(a.credits().allowance(&bob(), &a.address), 0);
         assert_eq!(a.app().entry(&alice(), &OP).unwrap().state, State::Paid);
     });
 }
@@ -518,13 +537,45 @@ pub fn insufficient_balance_keeps_request_pending(
     token: &SHA256Hash,
 ) {
     let a = pair(env, app, token);
+    // Propagate the error out of the entire wallet batch, including the allowance change.
+    a.run(&bob(), |a| a.credits().adjust_allowance(&a.address, 3));
+    a.next_block();
+    for approval in [false, true] {
+        if approval {
+            a.run(&alice(), |a| a.app().request(&bob(), 101, &OP2));
+            a.next_block();
+        }
+        let result = env.transact(|tx| {
+            tx.call(&bob()).run(AssertUnwindSafe(|| {
+                if approval {
+                    a.approve(&alice(), &OP2, 101);
+                } else {
+                    a.send(&alice(), 101, &OP2);
+                }
+            }))
+        });
+        assert_eq!(result.assert_abort_as::<ERC20Error>(), ERC20Error::TooLarge);
+        a.next_block();
+        a.run(&bob(), |a| {
+            assert_eq!(a.credits().allowance(&bob(), &a.address), 3);
+            assert_eq!(a.app().entry(&bob(), &OP2), None);
+            for owner in [alice(), bob()] {
+                assert_eq!(a.credits().get_balance_of(&owner), 100);
+                assert_eq!(a.app().activity_count(&owner), u64::from(approval));
+            }
+            if approval {
+                assert_eq!(a.app().entry(&alice(), &OP2).unwrap().state, State::Pending);
+            }
+        });
+    }
+    a.next_block();
     a.run(&alice(), |a| {
         a.credits().adjust_allowance(&a.address, 101);
         assert_eq!(
             a.app().try_send(&bob(), 101, &OP).unwrap_err().try_as(),
             Some(ERC20Error::TooLarge)
         );
-        assert_eq!(a.app().activity_count(&alice()), 0);
+        assert_eq!(a.app().activity_count(&alice()), 1);
         // A request reserves nothing, so it may exceed the payer's balance.
         a.app().request(&bob(), 101, &OP);
     });
@@ -601,13 +652,13 @@ pub fn invalid_inputs_and_bounded_pages(
         assert_eq!(app.profiles(0, 1), [alice()]);
         assert_eq!(app.profiles(1, 1), [bob()]);
         assert!(app.profiles(u64::MAX, PROFILE_PAGE).is_empty());
-        for limit in [0, PROFILE_PAGE + 1] {
+        for limit in [0, PROFILE_PAGE + 1, 51] {
             assert_eq!(
                 app.try_profiles(0, limit).unwrap_err().try_as(),
                 Some(PaymentError::InvalidPage)
             );
         }
-        for limit in [0, ACTIVITY_PAGE + 1] {
+        for limit in [0, ACTIVITY_PAGE + 1, 51] {
             assert_eq!(
                 app.try_activity(&alice(), 0, limit).unwrap_err().try_as(),
                 Some(PaymentError::InvalidPage)
@@ -630,7 +681,7 @@ pub fn invalid_inputs_and_bounded_pages(
     // The limits are inclusive. A request can exceed the payer's credits.
     a.run(&alice(), |a| {
         a.send(&bob(), 1, &OP);
-        a.app().request(&bob(), MAX_AMOUNT, &OP2);
+        a.app().request(&bob(), 1_000_000, &OP2);
     });
     a.next_block();
     a.run(&alice(), |a| {

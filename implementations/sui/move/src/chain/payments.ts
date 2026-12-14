@@ -14,7 +14,7 @@ import {
   type Session,
   type Intent,
 } from "./session";
-import { transact, ResultPending } from "./transactions";
+import { transact, ResultPending, UnknownOutcome } from "./transactions";
 
 const entrySchema = bcs.struct("Entry", {
   from: bcs.Address,
@@ -46,6 +46,7 @@ type Read = (name: string, ...args: TransactionArgument[]) => TransactionResult;
 async function view(
   c: Deployment,
   reads: (read: Read, tx: Transaction) => TransactionResult[],
+  afterEpoch?: bigint,
 ) {
   const tx = new Transaction();
   const read: Read = (name, ...args) =>
@@ -58,31 +59,55 @@ async function view(
   // Without checks, the node uses mocked gas, so an unfunded wallet can read.
   const result = await server(c).simulateTransaction({
     transaction: tx,
-    include: { commandResults: true },
+    include: { commandResults: true, effects: afterEpoch !== undefined },
     checksEnabled: false,
   });
   if (result.$kind === "FailedTransaction")
     throw new Error("Could not read the application state.");
+  // A fullnode enters the next epoch only after the end-of-epoch checkpoint.
+  // Require that boundary on this simulation, not a separate service read.
+  if (
+    afterEpoch !== undefined &&
+    (!result.Transaction.epoch ||
+      BigInt(result.Transaction.epoch) <= afterEpoch)
+  )
+    throw new UnknownOutcome();
   return wanted.map(
     (call) => result.commandResults[call.Result]!.returnValues[0]!.bcs,
   );
 }
-const registered = async (c: Deployment, ...accounts: string[]) =>
+const registered = async (
+  c: Deployment,
+  accounts: string[],
+  afterEpoch?: bigint,
+) =>
   (
-    await view(c, (read, tx) =>
-      accounts.map((account) => read("registered", tx.pure.address(account))),
+    await view(
+      c,
+      (read, tx) =>
+        accounts.map((account) => read("registered", tx.pure.address(account))),
+      afterEpoch,
     )
   )
     .map((value) => bcs.bool().parse(value))
     .every(Boolean);
-async function readEntry(c: Deployment, from: string, operation: string) {
-  const [value] = await view(c, (read, tx) => [
-    read(
-      "entry",
-      tx.pure.address(from),
-      tx.pure.vector("u8", fromHex(operation)),
-    ),
-  ]);
+export async function readEntry(
+  c: Deployment,
+  from: string,
+  operation: string,
+  afterEpoch?: bigint,
+) {
+  const [value] = await view(
+    c,
+    (read, tx) => [
+      read(
+        "entry",
+        tx.pure.address(from),
+        tx.pure.vector("u8", fromHex(operation)),
+      ),
+    ],
+    afterEpoch,
+  );
   const found = bcs.option(entrySchema).parse(value!);
   return found ? toEntry(found) : null;
 }
@@ -101,7 +126,7 @@ export async function fundingBudget(c: Deployment, owner: string) {
 /** `sui.rpc.v2.CoinMetadata.MetadataCapState.DELETED`: the coin's metadata can never change. */
 const METADATA_CAP_DELETED = 3;
 /** Deployments that passed verification in this page. The package cannot change. */
-const verified = new Set<string>();
+const verified = new WeakSet<Deployment>();
 
 /**
  * Checks the network, the package bytes (its digest), and the shared `App` object. Every
@@ -115,7 +140,7 @@ const verified = new Set<string>();
  * registry metadata, and the node reports it as not found.
  */
 export async function verifyDeployment(c: Deployment) {
-  if (verified.has(c.app)) return;
+  if (verified.has(c)) return;
   const client = server(c);
   const [chain, pkg, app, coin] = await Promise.all([
     client.getChainIdentifier(),
@@ -138,7 +163,7 @@ export async function verifyDeployment(c: Deployment) {
       "Deployment verification failed. Check the network and application configuration.",
     );
   }
-  verified.add(c.app);
+  verified.add(c);
 }
 export async function readContacts(c: Deployment, s: Session, start: bigint) {
   const owner = accountFor(s).address;
@@ -151,13 +176,18 @@ export async function readContacts(c: Deployment, s: Session, start: bigint) {
   let cursor = start;
   const addresses: string[] = [];
   for (const value of bcs.vector(bcs.Address).parse(page!)) {
-    if (addresses.length === 5) break;
+    if (addresses.length === 5 && value !== owner) break;
     cursor++;
     if (value !== owner) addresses.push(value);
   }
   return { addresses, next: cursor < total ? cursor : undefined };
 }
-export async function readDashboard(c: Deployment, s: Session, limit = 50) {
+export async function readDashboard(
+  c: Deployment,
+  s: Session,
+  limit = 50,
+  cursor?: bigint,
+) {
   const owner = accountFor(s).address;
   const [[member, count, ...pages], { balance }] = await Promise.all([
     view(c, (read, tx) => {
@@ -168,12 +198,16 @@ export async function readDashboard(c: Deployment, s: Session, limit = 50) {
       const pages: TransactionResult[] = [];
       for (let offset = 0; offset < limit; offset += PAGE_LIMIT) {
         const before =
-          offset === 0
-            ? count
-            : tx.moveCall({
-                target: "0x1::u64::saturating_sub",
-                arguments: [count, tx.pure.u64(offset)],
-              });
+          cursor !== undefined
+            ? tx.pure.u64(
+                cursor > BigInt(offset) ? cursor - BigInt(offset) : 0n,
+              )
+            : offset === 0
+              ? count
+              : tx.moveCall({
+                  target: "0x1::u64::saturating_sub",
+                  arguments: [count, tx.pure.u64(offset)],
+                });
         pages.push(
           read(
             "activity",
@@ -239,7 +273,7 @@ export function payments(
       const saved = s.journal["setup:register"];
       // Only this wallet can register itself, so membership proves the saved transaction,
       // even after node history no longer has it.
-      if (await registered(c, owner)) confirmSaved("setup:register");
+      if (await registered(c, [owner])) confirmSaved("setup:register");
       else {
         if (!saved) {
           const funding = await fundingBudget(c, owner);
@@ -261,9 +295,9 @@ export function payments(
             });
             return tx;
           },
-          async () => !(await registered(c, owner)),
+          async (epoch) => !(await registered(c, [owner], epoch)),
         );
-        if (!(await registered(c, owner))) throw new ResultPending();
+        if (!(await registered(c, [owner]))) throw new ResultPending();
       }
       s.ready = true;
       persist();
@@ -280,8 +314,11 @@ export function payments(
         : (intent.id.split(":") as [string, string]);
       if (!transfer && from !== intent.recipient)
         throw new Error("Only the intended payer can resolve this request.");
-      const check = async () => {
-        const found = await readEntry(c, from, operation);
+      const label = `${intent.operation}:${intent.action}`;
+      const check = async (afterEpoch?: bigint) => {
+        const found = await readEntry(c, from, operation, afterEpoch);
+        if (found && found.id !== entryId(from, operation))
+          throw new Error("The node returned a different entry.");
         if (transfer) {
           if (!found) return false;
           if (
@@ -304,16 +341,29 @@ export function payments(
             "This request does not match the chain. Refresh and try again.",
           );
         const expected = intent.action === "approve" ? "Paid" : "Declined";
-        if (found.state !== "Pending" && found.state !== expected)
-          throw new Error("This request was already resolved differently.");
+        if (found.state !== "Pending" && found.state !== expected) {
+          // The opposite terminal state rules out this response permanently.
+          if (
+            afterEpoch === undefined &&
+            s.intent?.operation === intent.operation
+          ) {
+            delete s.journal[label];
+            s.intent = null;
+            persist();
+          }
+          throw new Error(
+            found.state === "Paid"
+              ? "This request was paid. Your decline did not apply."
+              : "This request was declined. Your approval did not apply.",
+          );
+        }
         return found.state === expected;
       };
-      const label = `${intent.operation}:${intent.action}`;
       // The entry proves the effect, even after node history no longer has the transaction.
       if (await check()) return confirmSaved(label);
       if (
         owner === intent.recipient ||
-        !(await registered(c, owner, intent.recipient))
+        !(await registered(c, [owner, intent.recipient]))
       )
         throw new Error("Choose a different, registered PayMVC account.");
       await transact(
@@ -337,7 +387,7 @@ export function payments(
           });
           return tx;
         },
-        async () => !(await check()),
+        async (epoch) => !(await check(epoch)),
       );
       if (!(await check())) throw new ResultPending();
     },

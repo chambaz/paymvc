@@ -20,12 +20,15 @@ const sessionSchema = z.object({
   deployment: z.string(),
   key,
   ready: z.boolean(),
+  stateBlock: z.string().regex(/^\d+$/).optional(),
   journal: z.record(
     z.string(),
     z.object({
       raw: hex,
       hash: key,
       confirmed: z.boolean(),
+      minedHash: key.optional(),
+      minedBlock: z.string().regex(/^\d+$/).optional(),
       // Hashes of earlier versions with the same nonce and lower fees. Any one can be mined.
       earlier: z.array(key).optional(),
     }),
