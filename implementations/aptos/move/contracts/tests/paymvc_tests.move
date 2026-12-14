@@ -118,6 +118,16 @@ module paymvc::paymvc_tests {
         request(c, @0xa, 1, op(1));
     }
 
+    #[test(publisher = @paymvc, a = @0xa, b = @0xb, c = @0xc)]
+    #[expected_failure(abort_code = 2, location = paymvc::paymvc)]
+    fun funded_unregistered_sender(publisher: &signer, a: &signer, b: &signer, c: &signer) {
+        setup(publisher, a, b);
+        primary_fungible_store::transfer(a, metadata(), @0xc, 5);
+        assert!(balance(@0xa) == 95 && balance(@0xc) == 5);
+        assert!(activity_count(@0xa) == 0 && !registered(@0xc));
+        send(c, @0xb, 5, op(1));
+    }
+
     #[test(publisher = @paymvc, a = @0xa, b = @0xb)]
     #[expected_failure(abort_code = 2, location = paymvc::paymvc)]
     fun unregistered_recipient(publisher: &signer, a: &signer, b: &signer) {

@@ -27,6 +27,7 @@ const schema = z.object({
 export type Deployment = z.infer<typeof schema> & {
   address: Address;
   token: Address;
+  fetchFn?: typeof fetch;
 };
 
 export function parseDeployment(input: unknown): Deployment {
@@ -42,6 +43,7 @@ export function formatNative(config: Deployment, amount: bigint) {
 /** The RPC transport for reads and broadcasts: bounded retries and a timeout. */
 export function transport(config: Deployment) {
   return http(config.rpcUrl, {
+    fetchFn: config.fetchFn,
     retryCount: 3,
     retryDelay: 500,
     timeout: 15_000,
@@ -57,6 +59,7 @@ function makePublicClient(config: Deployment) {
 // Share receipt/block polling across reads and writes.
 const clients = new Map<string, ReturnType<typeof makePublicClient>>();
 export function publicClient(config: Deployment) {
+  if (config.fetchFn) return makePublicClient(config);
   const key = `${config.chainId}:${config.rpcUrl}`;
   let client = clients.get(key);
   if (!client) {

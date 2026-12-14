@@ -8,9 +8,9 @@ import {
   some,
   none,
 } from "@solana/kit";
-import { TOKEN_PROGRAM_ADDRESS } from "@solana-program/token";
+import { TOKEN_PROGRAM_ADDRESS, getMintEncoder } from "@solana-program/token";
 import { parseDeployment, pda } from "../../src/chain/config";
-import { Kind, State } from "../../src/chain/generated";
+import { Kind, State, getEntryEncoder } from "../../src/chain/generated";
 import {
   accountFor,
   newSession,
@@ -33,7 +33,7 @@ const config = parseDeployment({
 });
 const mocks = vi.hoisted(() => ({
   accounts: new Map<string, unknown>(),
-  mint: { value: undefined as unknown },
+
   transact: vi.fn(),
   maybeEntry: vi.fn(),
   entry: vi.fn(),
@@ -42,20 +42,37 @@ vi.mock("../../src/chain/config", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/chain/config")>()),
   rpc: () => ({
     getGenesisHash: () => ({ send: async () => config.genesisHash }),
-    getAccountInfo: (key: string) => ({
-      send: async () => ({ value: mocks.accounts.get(key) ?? null }),
+    getAccountInfo: (key: string, options: unknown) => ({
+      send: async () => {
+        const account = mocks.accounts.get(key);
+        if (account) return { context: { slot: 42n }, value: account };
+        const read = key === requestId ? mocks.entry : mocks.maybeEntry;
+        const result = await read(null, key, options);
+        return {
+          context: { slot: 42n },
+          value:
+            result.exists === false
+              ? null
+              : {
+                  owner: result.programAddress,
+                  data: [
+                    getBase64Decoder().decode(
+                      getEntryEncoder().encode({
+                        operation: new Uint8Array(32),
+                        state: State.Paid,
+                        bump: 1,
+                        ...result.data,
+                      }),
+                    ),
+                    "base64",
+                  ],
+                },
+        };
+      },
     }),
   }),
 }));
-vi.mock("@solana-program/token", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@solana-program/token")>()),
-  fetchMint: async () => mocks.mint.value,
-}));
-vi.mock("../../src/chain/generated", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/chain/generated")>()),
-  fetchMaybeEntry: mocks.maybeEntry,
-  fetchEntry: mocks.entry,
-}));
+
 vi.mock("../../src/chain/transactions", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/chain/transactions")>()),
   transact: mocks.transact,
@@ -91,14 +108,21 @@ beforeEach(async () => {
     executable: false,
     data: [base64(data), "base64"],
   });
-  mocks.mint.value = {
-    programAddress: TOKEN_PROGRAM_ADDRESS,
-    data: {
-      decimals: 0,
-      mintAuthority: some(await pda(config, "authority")),
-      freezeAuthority: none(),
-    },
-  };
+  mocks.accounts.set(await pda(config, "mint"), {
+    owner: TOKEN_PROGRAM_ADDRESS,
+    data: [
+      getBase64Decoder().decode(
+        getMintEncoder().encode({
+          isInitialized: true,
+          decimals: 0,
+          supply: 0n,
+          mintAuthority: some(await pda(config, "authority")),
+          freezeAuthority: none(),
+        }),
+      ),
+      "base64",
+    ],
+  });
   s = await newSession(config);
   actor = accountFor(s).address;
   mocks.transact.mockRejectedValue(new RevertedTransaction(42n));
@@ -123,25 +147,30 @@ const sent = () => ({
   data: { from: actor, to: peer, amount: 5n, kind: Kind.Transfer },
 });
 
-it("accepts a confirmed send after reload when signature history is unavailable", async () => {
-  const operation = operationId();
-  s.journal[operation] = {
-    raw: "saved",
-    hash: "saved",
-    lastValidBlockHeight: "100",
-    confirmed: true,
-  };
-  s = structuredClone(s);
-  mocks.maybeEntry.mockResolvedValue(sent());
-  await send(operation);
-  expect(mocks.transact).not.toHaveBeenCalled();
-});
+it.each([true, false])(
+  "accepts a landed send after reload with pruned history (saved confirmation: %s)",
+  async (confirmed) => {
+    const operation = operationId();
+    s.journal[operation] = {
+      raw: "saved",
+      hash: "saved",
+      lastValidBlockHeight: "100",
+      confirmed,
+    };
+    s = structuredClone(s);
+    mocks.maybeEntry.mockResolvedValue(sent());
+    await send(operation);
+    expect(s.stateSlot).toBe("42");
+    expect(mocks.transact).not.toHaveBeenCalled();
+  },
+);
 
 it("reports a send as done when an earlier attempt made the entry", async () => {
   mocks.maybeEntry.mockImplementation(async (_rpc, _id, options) =>
     atFailure(options) ? sent() : { exists: false },
   );
   await expect(send()).resolves.toBeUndefined();
+  expect(s.stateSlot).toBe("42");
 });
 
 it("keeps a send's failure when the entry is absent", async () => {
@@ -165,18 +194,21 @@ it("does not read state for other errors", async () => {
   expect(mocks.maybeEntry).toHaveBeenCalledOnce();
 });
 
-const approve = () =>
+const approve = (
+  operation = operationId(),
+  action: "approve" | "decline" = "approve",
+) =>
   payments(
     config,
     s,
     () => {},
     () => {},
   ).execute({
-    action: "approve",
+    action,
     recipient: peer,
     amount: "5",
     id: requestId,
-    operation: operationId(),
+    operation,
   });
 const request = (state: State) => ({
   programAddress: config.program,
@@ -195,6 +227,7 @@ it("reports an approval as done when an earlier attempt paid the request", async
     request(atFailure(options) ? State.Paid : State.Pending),
   );
   await expect(approve()).resolves.toBeUndefined();
+  expect(s.stateSlot).toBe("42");
 });
 
 it("keeps an approval's failure when the request is still pending", async () => {
@@ -209,3 +242,41 @@ it("keeps an approval's failure when the read at the failure's slot fails", asyn
   });
   await expect(approve()).rejects.toBeInstanceOf(RevertedTransaction);
 });
+
+it("verifies a landed payment even if the first RPC was behind the expiry bank", async () => {
+  mocks.maybeEntry.mockImplementation(async (_rpc, _id, options) =>
+    atFailure(options) ? sent() : { exists: false },
+  );
+  mocks.transact.mockImplementation(async (...args) => {
+    expect(await args[7](42n)).toBe("present");
+    return 42n;
+  });
+  await send();
+});
+
+it.each(["approve", "decline"] as const)(
+  "reconciles a saved %s without a signature lookup and reports the opposite result",
+  async (action) => {
+    const operation = operationId();
+    s.journal[operation] = {
+      raw: "signed",
+      hash: "saved",
+      confirmed: false,
+      lastValidBlockHeight: "100",
+    };
+    const approveWon = action === "approve";
+    mocks.entry.mockResolvedValueOnce(
+      request(approveWon ? State.Paid : State.Declined),
+    );
+    await approve(operation, action);
+    expect(mocks.transact).not.toHaveBeenCalled();
+    mocks.entry.mockResolvedValueOnce(
+      request(approveWon ? State.Declined : State.Paid),
+    );
+    await expect(approve(operation, action)).rejects.toThrow(
+      approveWon ? /was declined/ : /was paid/,
+    );
+    expect(s.journal[operation]).toBeUndefined();
+    expect(mocks.transact).not.toHaveBeenCalled();
+  },
+);

@@ -17,7 +17,7 @@
   },
   "funding": "Manually fund the disposable wallet with Testnet SUI. The estimated starting budget is 0.1 SUI for registration, storage, and transaction fees.",
   "history": "Shared application dynamic-field tables store entries keyed by sender and operation ID, directory membership, and per-user activity indexes. Native coin and address balances include external transfers.",
-  "confirmation": "Successful Sui transaction effects, bounded indexed-transaction wait, and verified application state. Saved transactions expire after the next epoch; expiry reconciliation requires retained checkpoint history and a second digest lookup.",
+  "confirmation": "Successful Sui transaction effects, bounded indexed-transaction wait, and verified application state. Expiry requires an absent effect in a simulation executed after the last valid epoch.",
   "toolchains": {
     "sui": "1.83.1",
     "node": "24.21.0",
@@ -75,7 +75,7 @@
       "C19": ["canonical_scenario_and_external_transfer"],
       "C20": ["request_reserves_no_funds_and_decline_needs_no_coins"],
       "C21": {
-        "excluded": "An approval needs a coin of the request amount, and a transaction without enough credits cannot build that coin, so approve never runs and the request stays Pending."
+        "excluded": "An underfunded payer cannot withdraw the exact coin required by approve. Local transactions test failed withdrawal and a smaller coin, which reaches approve but leaves the request Pending."
       },
       "C22": [
         "paid_request_cannot_be_approved",
@@ -98,7 +98,10 @@
         "activity_cursor_is_stable_when_a_record_lands_between_pages"
       ],
       "C28": ["activity_cursor_is_stable_when_a_record_lands_between_pages"],
-      "C29": ["canonical_scenario_and_external_transfer"]
+      "C29": [
+        "approval_keeps_the_request_in_place",
+        "canonical_scenario_and_external_transfer"
+      ]
     },
     "native": {
       "approval_requires_exact_coin": "approve takes a Coin, not an amount, so a coin larger than the request amount is rejected.",
