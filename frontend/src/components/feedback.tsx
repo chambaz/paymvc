@@ -1,9 +1,34 @@
-import type { Operation } from "../lib/operation";
+import type { Ref } from "react";
 import { RefreshCwIcon } from "lucide-react";
+import type { Operation } from "../lib/operation";
+import { CopyAddress } from "./address";
 import { Button } from "./ui/button";
 import { Alert, AlertDescription, AlertTitle } from "./ui/alert";
 
+export interface SavedPayment {
+  action: "send" | "request" | "approve" | "decline";
+  amount: string;
+  recipient: string;
+  id: string;
+}
+
+function paymentLabel({ action, amount }: SavedPayment) {
+  switch (action) {
+    case "send":
+      return `Send ${amount} credits to`;
+    case "request":
+      return `Request ${amount} credits from`;
+    case "approve":
+      return `Approve the request for ${amount} credits from`;
+    case "decline":
+      return `Decline the request for ${amount} credits from`;
+  }
+}
+
 export interface FeedbackProps {
+  saved?: SavedPayment;
+  retryRef?: Ref<HTMLButtonElement>;
+  statusRef?: Ref<HTMLParagraphElement>;
   /** Progress text. Shown while `busy`, and after it when the caller sets it. */
   message: string;
   busy: boolean;
@@ -39,9 +64,15 @@ export function Feedback(props: FeedbackProps) {
   const visible = Boolean(props.message || stale || readOnlyNotice || problem);
   return (
     // The status line stays mounted, so that screen readers announce each change.
-    <div className={visible ? "flex flex-col gap-3" : "contents"}>
+    <div
+      className={
+        visible ? "flex min-w-0 flex-col gap-3 wrap-anywhere" : "contents"
+      }
+    >
       <p
         role="status"
+        ref={props.statusRef}
+        tabIndex={props.statusRef ? -1 : undefined}
         className={
           props.message
             ? "text-base text-muted-foreground sm:text-sm"
@@ -105,9 +136,17 @@ export function Feedback(props: FeedbackProps) {
           <AlertDescription>{problem}</AlertDescription>
         </Alert>
       ) : null}
+      {operation !== "idle" && props.saved ? (
+        <div className="flex min-w-0 flex-col items-start gap-2 text-sm">
+          <p>{paymentLabel(props.saved)}</p>
+          <CopyAddress address={props.saved.recipient} format="full" />
+        </div>
+      ) : null}
       {pending && !props.busy ? (
         <div className="flex flex-wrap gap-3">
           <Button
+            ref={props.retryRef}
+            className="h-auto whitespace-normal"
             type="button"
             variant="secondary"
             disabled={props.readOnly}
@@ -117,6 +156,7 @@ export function Feedback(props: FeedbackProps) {
           </Button>
           {operation === "failed" ? (
             <Button
+              className="h-auto whitespace-normal"
               type="button"
               variant="ghost"
               disabled={props.readOnly}

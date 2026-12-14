@@ -36,6 +36,14 @@ function history(count: number) {
   };
 }
 
+it("rejects a stale Pending row even when the count has not changed", async () => {
+  const { update, replace } = history(1);
+  const settled = await update();
+  replace([{ id: "1", pending: true }]);
+  await expect(update(settled)).rejects.toThrow("behind");
+  expect(settled.entries).toEqual(rows(1));
+});
+
 it.each([50, 250, 1000])(
   "polls a fixed number of pages after loading %i rows",
   async (count) => {
@@ -89,7 +97,25 @@ it("bounds a long offline gap and restores the old range incrementally", async (
     state = await update(state);
     expect(reads.length).toBeLessThanOrEqual(2);
   }
-  expect(state.entries).toEqual(rows(1150).slice(0, 1100));
+  expect(state.entries).toEqual(rows(1150).slice(0, 300));
+  state = await update(state, true);
+  expect(state.entries).toEqual(rows(1150).slice(0, 350));
+});
+
+it("bounds automatic arrivals and rejects lag without losing loaded pages", async () => {
+  const { update, replace } = history(100);
+  let state = await update(await update(), true);
+  for (let n = 101; n <= 1100; n++) {
+    replace(rows(n));
+    state = await update(state);
+  }
+  expect(state.entries).toHaveLength(300);
+  replace(rows(1099));
+  await expect(update(state)).rejects.toThrow("behind");
+  const fork = await update({ ...state, isCanonical: async () => false });
+  expect(fork.count).toBe(1099n);
+  replace(rows(1100));
+  expect((await update(state)).entries).toEqual(rows(1100).slice(0, 300));
 });
 
 it("checks loaded pending requests while catching up", async () => {

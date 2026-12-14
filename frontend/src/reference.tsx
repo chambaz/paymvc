@@ -14,6 +14,7 @@ const states = [
   "empty",
   "outgoing",
   "pending",
+  "verification",
   "unknown",
   "failed",
   "stale",
@@ -97,12 +98,16 @@ function Reference() {
         ? "running"
         : state === "unknown"
           ? "recheck"
-          : state === "failed"
-            ? "failed"
-            : "idle",
-    pendingRequestId: ["pending", "unknown", "failed"].includes(state)
-      ? "2"
-      : undefined,
+          : state === "verification"
+            ? "verify"
+            : state === "failed"
+              ? "failed"
+              : "idle",
+    saved: ["pending", "unknown", "failed"].includes(state)
+      ? { action: "approve", id: "2", recipient: address(3), amount: "20" }
+      : state === "verification"
+        ? { action: "send", id: "4", recipient: address(2), amount: "7" }
+        : undefined,
     // A reverted attempt keeps no transaction, so it can be retried or dismissed.
     hasMore: false,
     faucetUrl:
@@ -117,7 +122,7 @@ function Reference() {
     onSubmit: async () => false,
     onResolve: () => setState("pending"),
     onRetry: async () => {
-      setState("pending");
+      if (state !== "verification") setState("pending");
       return false;
     },
     onDismiss: () => setState("dashboard"),

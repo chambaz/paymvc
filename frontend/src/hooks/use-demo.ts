@@ -1,6 +1,6 @@
 import { operationState } from "../lib/operation";
 import { refreshActivity } from "../lib/activity";
-import { needsRecheck } from "@chain/browser";
+import { needsRecheck, requestState } from "@chain/browser";
 import { useEffect, useRef, useState } from "react";
 import {
   useInfiniteQuery,
@@ -45,7 +45,9 @@ export function useDemo(config: Deployment) {
 
   const [loadingMore, setLoadingMore] = useState(false);
   const loadOlder = useRef(false);
-  const resolved = useRef<string | undefined>(undefined);
+  const [verified, setVerified] = useState<Record<string, "Paid" | "Declined">>(
+    {},
+  );
   const cache = useQueryClient();
   const key = deploymentKey(config);
 
@@ -126,8 +128,8 @@ export function useDemo(config: Deployment) {
   const dashboard = useQuery({
     queryKey: dashboardKey,
     queryFn: () => {
-      const wallet = session!;
-      const priority = resolved.current;
+      const wallet = current.current!;
+      const priority = Object.keys(verified)[0];
       return refreshActivity<Entry>(
         cache.getQueryData<History>(dashboardKey),
         (before) => readDashboard(config, wallet, 50, before),
@@ -135,8 +137,18 @@ export function useDemo(config: Deployment) {
         loadOlder.current,
         priority,
       ).then((history) => {
-        if (resolved.current === priority) resolved.current = undefined;
-        return history;
+        const row =
+          priority && history.entries.find((entry) => entry.id === priority);
+        if (
+          row &&
+          !history.canReorganize &&
+          !history.isCanonical &&
+          requestState(row) === "Pending"
+        )
+          throw new Error(
+            "The node is behind the confirmed request. Refresh to try again.",
+          );
+        return { ...history, checked: priority };
       });
     },
     enabled: Boolean(session?.ready),
@@ -151,6 +163,18 @@ export function useDemo(config: Deployment) {
     refetchInterval: busy ? false : 15_000,
     retry: 1,
   });
+  // A fresh read of the prioritized row supersedes the confirmation, even
+  // when a reorganization has put the request back into Pending.
+  useEffect(() => {
+    const checked = dashboard.data?.checked;
+    if (!checked) return;
+    setVerified((current) => {
+      if (!current[checked]) return current;
+      const remaining = { ...current };
+      delete remaining[checked];
+      return remaining;
+    });
+  }, [dashboard.dataUpdatedAt, dashboard.data]);
 
   const contacts = useInfiniteQuery({
     queryKey: ["contacts", key, session ? accountFor(session).address : null],
@@ -184,7 +208,8 @@ export function useDemo(config: Deployment) {
 
     try {
       await task();
-      await cache.invalidateQueries({ queryKey: ["dashboard", key] });
+      // A balance read can lag or fail after the operation is verified.
+      void cache.invalidateQueries({ queryKey: ["dashboard", key] });
       return true;
     } catch (error) {
       setMessage("");
@@ -255,9 +280,19 @@ export function useDemo(config: Deployment) {
       forget(saved, intent.operation);
       saved.intent = null;
       persist();
-      if (intent.action === "approve" || intent.action === "decline")
-        resolved.current = intent.id;
-      setMessage("");
+      if (intent.action === "approve" || intent.action === "decline") {
+        setVerified((current) => ({
+          ...current,
+          [intent.id]: intent.action === "approve" ? "Paid" : "Declined",
+        }));
+      }
+      const result = {
+        send: "Payment confirmed",
+        request: "Request created",
+        approve: "Request paid",
+        decline: "Request declined",
+      };
+      setMessage(`${result[intent.action]}: ${intent.amount} credits.`);
     });
   }
   function dismissFailed() {
@@ -291,7 +326,7 @@ export function useDemo(config: Deployment) {
 
     loadOlder.current = false;
     cache.removeQueries({ queryKey: ["dashboard", key] });
-    resolved.current = undefined;
+    setVerified({});
     cache.removeQueries({ queryKey: ["contacts", key] });
     cache.removeQueries({ queryKey: ["funding", key] });
   }
@@ -307,6 +342,7 @@ export function useDemo(config: Deployment) {
     error,
 
     dashboard,
+    verified,
     contacts,
     // Directory pages can overlap when registrations arrive between reads.
     contactAddresses: [

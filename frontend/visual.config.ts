@@ -5,8 +5,16 @@ import { resolve } from "node:path";
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
-  resolve: { alias: { "@": resolve(import.meta.dirname, "src") } },
-  optimizeDeps: { entries: ["reference.html"] },
+  resolve: {
+    alias: [
+      {
+        find: /^@chain\/.+$/,
+        replacement: resolve(import.meta.dirname, "tests/visual/chain.ts"),
+      },
+      { find: "@", replacement: resolve(import.meta.dirname, "src") },
+    ],
+  },
+  optimizeDeps: { entries: ["reference.html", "index.html"] },
   server: {
     fs: {
       allow: [

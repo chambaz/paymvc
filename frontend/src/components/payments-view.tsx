@@ -13,7 +13,7 @@ import { FieldGroup } from "./ui/field";
 import { Separator } from "./ui/separator";
 import { CopyAddress, shortAddress } from "./address";
 import { EntrySummary, type Row } from "./entry-summary";
-import { Feedback } from "./feedback";
+import { Feedback, type SavedPayment } from "./feedback";
 import { PaymentDialog, type PaymentMode } from "./payment-dialog";
 import { ResetDialog } from "./reset-dialog";
 
@@ -73,7 +73,7 @@ export interface ViewProps {
   error: string;
   stale: boolean;
   operation: Operation;
-  pendingRequestId?: string;
+  saved?: SavedPayment;
 
   hasMore: boolean;
   loadingMore?: boolean;
@@ -100,17 +100,23 @@ export function PaymentsView(props: ViewProps) {
     (item) => item.id === props.implementation,
   )!;
   const dialogTrigger = useRef<HTMLElement | null>(null);
+  const retryButton = useRef<HTMLButtonElement>(null);
+  const dashboardStatus = useRef<HTMLParagraphElement>(null);
   const [mode, setMode] = useState<PaymentMode | null>(null);
   const [recipient, setRecipient] = useState("");
   const [amount, setAmount] = useState("");
   const [selectedRequest, setSelectedRequest] = useState<string>();
-  const activeRequest = props.pendingRequestId ?? selectedRequest;
+  const activeRequest =
+    props.saved?.action === "approve" || props.saved?.action === "decline"
+      ? props.saved.id
+      : selectedRequest;
   const disabled = props.busy || props.readOnly || props.operation !== "idle";
   const requests = props.rows.filter(
     (row) =>
       row.request && (row.state === "Pending" || row.id === activeRequest),
   );
   const recovery = {
+    saved: props.saved,
     busy: props.busy,
     error: props.error,
     operation: props.operation,
@@ -133,6 +139,10 @@ export function PaymentsView(props: ViewProps) {
   const elsewhere = Boolean(
     mode || requests.some((row) => row.id === activeRequest),
   );
+  useEffect(() => {
+    if (!props.busy && document.activeElement === dashboardStatus.current)
+      (retryButton.current ?? dialogTrigger.current)?.focus();
+  }, [props.busy]);
   function open(next: PaymentMode, address = "") {
     dialogTrigger.current =
       document.activeElement instanceof HTMLElement
@@ -263,13 +273,14 @@ export function PaymentsView(props: ViewProps) {
           <>
             <Feedback
               {...recovery}
+              retryRef={retryButton}
+              statusRef={dashboardStatus}
               message={
-                !elsewhere && props.busy
-                  ? props.message ||
-                    (props.operation !== "idle"
-                      ? "Checking your saved operation…"
-                      : "")
-                  : ""
+                props.busy
+                  ? elsewhere
+                    ? ""
+                    : props.message || "Checking your saved operation…"
+                  : props.message
               }
               error={elsewhere ? "" : props.error}
               operation={elsewhere ? "idle" : props.operation}
@@ -405,6 +416,7 @@ export function PaymentsView(props: ViewProps) {
                         key={row.id}
                         className="flex flex-col gap-3 py-4 first:pt-0"
                         data-testid="activity-row"
+                        data-entry-id={row.id}
                       >
                         <EntrySummary
                           row={row}
@@ -472,16 +484,10 @@ export function PaymentsView(props: ViewProps) {
                             row.id === activeRequest ? props.operation : "idle"
                           }
                           message={
-                            row.id !== activeRequest
-                              ? ""
-                              : props.busy
-                                ? props.message ||
-                                  "Updating this request. Please wait…"
-                                : row.state === "Paid"
-                                  ? "Payment complete."
-                                  : row.state === "Declined"
-                                    ? "Request declined."
-                                    : ""
+                            row.id === activeRequest && props.busy
+                              ? props.message ||
+                                "Updating this request. Please wait…"
+                              : ""
                           }
                         />
                         {row.state !== "Pending" ? null : !row.incoming ? (
@@ -538,7 +544,7 @@ export function PaymentsView(props: ViewProps) {
         disabled={disabled}
         feedback={{
           ...recovery,
-          message: props.message,
+          message: props.busy ? props.message : "",
           readOnly: props.readOnly,
         }}
         onMode={setMode}
@@ -550,7 +556,12 @@ export function PaymentsView(props: ViewProps) {
               if (ok) setMode(null);
             });
         }}
-        onCloseFocus={() => dialogTrigger.current?.focus()}
+        onCloseFocus={() => {
+          const trigger = dialogTrigger.current;
+          if (trigger?.isConnected && !trigger.matches(":disabled"))
+            trigger.focus();
+          else (retryButton.current ?? dashboardStatus.current)?.focus();
+        }}
       />
     </div>
   );
