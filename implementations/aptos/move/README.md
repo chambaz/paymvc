@@ -67,7 +67,7 @@ Frontend:
 - `src/chain/transactions.ts`: signing, saved signed bytes, hash reconciliation, and the sequence-number proof.
 - `src/chain/errors.ts`: names the PayMVC error in a failed simulation, for example "Choose a different, registered PayMVC account." for `E_NOT_REGISTERED`.
 - `src/chain/payments.ts`: view calls and entry-function construction for registration, payments, balances, and activity.
-- `src/app.tsx`: maps chain data to the shared view.
+- `../../../frontend/src/app.tsx`: maps chain data to the shared view.
 
 Operation IDs go to the contract as bytes. The TypeScript SDK encodes a string argument for `vector<u8>` as UTF-8 text, so `operationBytes` converts the hex ID first.
 
