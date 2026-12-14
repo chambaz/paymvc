@@ -26,10 +26,6 @@ export class RevertedTransaction extends Error {
     super("The transaction failed on-chain. No payment was completed.");
   }
 }
-/**
- * The nonce is used at a finalized block and no version of this transaction has a
- * receipt, so the client infers that another transaction took its place.
- */
 export class ReplacedTransaction extends RevertedTransaction {
   constructor() {
     super();
@@ -64,6 +60,13 @@ export class ResultPending extends Error {
   }
 }
 
+export type Recovery = {
+  // A visible effect permits receipt lookup only.
+  effectVisible?: boolean;
+  allowReprice?: boolean;
+  noEffect?: (block: bigint) => Promise<boolean>;
+};
+
 type Record = Session["journal"][string];
 
 /**
@@ -80,6 +83,7 @@ export async function transact(
   to: Address,
   data: Hex = "0x",
   value = 0n,
+  recovery: Recovery = {},
 ) {
   const wallet = createWalletClient({
     account: accountFor(session),
@@ -98,7 +102,7 @@ export async function transact(
   // Also persist on retries: a previous storage write may have failed after creating the in-memory record.
   persist(); // If storage fails, nothing is broadcast.
   progress("Waiting for confirmation");
-  return settle(config, session, persist, label, record, retry);
+  return settle(config, session, persist, label, record, retry, recovery);
 }
 
 async function settle(
@@ -108,6 +112,7 @@ async function settle(
   label: string,
   saved: Record,
   retry: boolean,
+  recovery: Recovery,
 ) {
   const client = publicClient(config);
   let record = saved;
@@ -122,31 +127,55 @@ async function settle(
           if (error instanceof TransactionReceiptNotFoundError) return null;
           throw error;
         });
+      if (receipt && receipt.transactionHash !== hash)
+        throw new UnknownOutcome(hash);
       if (receipt) return receipt;
     }
     return null;
   };
-  /**
-   * When another transaction used this one's nonce, no version can be mined. Returns a
-   * version's receipt if one appears, and null while the nonce is unused. A node can miss
-   * a receipt that another node has, so replacement needs the nonce used at a finalized
-   * block and no receipt in two reads. A nonce that is used only in recent blocks leaves
-   * the outcome unknown, and the saved transaction stays.
-   */
+  // A consumed nonce alone cannot distinguish a replacement from a pruned
+  // receipt. Locate the finalized block where this account spent the nonce.
   const replacement = async () => {
     const { nonce } = parseTransaction(record.raw);
     const address = accountFor(session).address;
-    if ((await client.getTransactionCount({ address })) <= nonce!) return null;
-    for (let check = 0; check < 2; check++) {
-      const receipt = await minedVersion();
-      if (receipt) return receipt;
-      if (check === 0) await delay(config.chainId === 31337 ? 100 : 3_000);
+    if (nonce === undefined) throw new UnknownOutcome(record.hash);
+    if ((await client.getTransactionCount({ address })) <= nonce) return null;
+    const receipt = await minedVersion();
+    if (receipt) return receipt;
+    const final = await client.getBlock({ blockTag: "finalized" });
+    const spent = async (blockNumber: bigint) =>
+      (await client.getTransactionCount({ address, blockNumber })) > nonce;
+    if (!(await spent(final.number))) throw new UnknownOutcome(record.hash);
+    // Search recent history first. A non-archive RPC may not serve old state.
+    let high = final.number;
+    let low = 0n;
+    for (let distance = 1n; distance <= final.number; distance *= 2n) {
+      const probe = final.number - distance;
+      if (!(await spent(probe))) {
+        low = probe + 1n;
+        break;
+      }
+      high = probe;
     }
-    const final = await client.getTransactionCount({
-      address,
-      blockTag: "finalized",
+    while (low < high) {
+      const middle = (low + high) / 2n;
+      if (await spent(middle)) high = middle;
+      else low = middle + 1n;
+    }
+    const block = await client.getBlock({
+      blockNumber: high,
+      includeTransactions: true,
     });
-    if (final <= nonce!) throw new UnknownOutcome(record.hash);
+    const conflict = block.transactions.find(
+      (tx) =>
+        tx.from.toLowerCase() === address.toLowerCase() && tx.nonce === nonce,
+    );
+    if (
+      !conflict ||
+      versions().includes(conflict.hash) ||
+      (recovery.noEffect && !(await recovery.noEffect(final.number)))
+    )
+      throw new UnknownOutcome(record.hash);
     return "replaced" as const;
   };
   const fail = (error: Error) => {
@@ -163,13 +192,31 @@ async function settle(
       receipt = await minedVersion();
       // A lagging effect read and a pruned receipt cannot disprove an
       // earlier confirmation. Never replace or rebroadcast it on that basis.
-      if (!receipt && record.confirmed) throw new UnknownOutcome(record.hash);
+      if (!receipt && recovery.effectVisible)
+        throw new UnknownOutcome(record.hash);
       if (!receipt) {
         const found = await replacement();
         if (found === "replaced") throw fail(new ReplacedTransaction());
         receipt = found;
       }
-      if (!receipt) record = await repriced(config, session, record, persist);
+      if (!receipt && record.confirmed) {
+        const { nonce } = parseTransaction(record.raw);
+        const final = await client.getBlock({ blockTag: "finalized" });
+        if (
+          nonce === undefined ||
+          !record.minedBlock ||
+          final.number < BigInt(record.minedBlock) ||
+          !recovery.noEffect ||
+          !(await recovery.noEffect(final.number)) ||
+          (await client.getTransactionCount({
+            address: accountFor(session).address,
+            blockNumber: final.number,
+          })) > nonce
+        )
+          throw new UnknownOutcome(record.hash);
+      }
+      if (!receipt && recovery.allowReprice)
+        record = await repriced(config, session, record, persist);
     }
     if (!receipt) {
       let broadcastError: unknown;
@@ -199,7 +246,17 @@ async function settle(
         timeout: 90_000,
       });
     }
+    // viem may return a replacement receipt. Apply the same threshold to
+    // any saved version found while resolving that replacement.
+    if (!versions().includes(receipt.transactionHash)) {
+      const found = await replacement();
+      if (found === "replaced") throw fail(new ReplacedTransaction());
+      if (!found) throw new UnknownOutcome(record.hash);
+      receipt = found;
+    }
     receipt = await confirmed(config, receipt);
+    if (!versions().includes(receipt.transactionHash))
+      throw new UnknownOutcome(record.hash);
   } catch (error) {
     if (
       error instanceof BroadcastUnavailable ||
@@ -208,19 +265,38 @@ async function settle(
       throw error;
     throw new UnknownOutcome(record.hash);
   }
-  // viem returns a replacement's receipt. Only our own versions count.
-  if (!versions().includes(receipt.transactionHash)) {
-    const found = await replacement().catch(() => null);
-    if (found === "replaced") throw fail(new ReplacedTransaction());
-    if (!found) throw new UnknownOutcome(record.hash);
-    receipt = found;
-  }
-  if (receipt.status !== "success")
-    // A mined revert proves that this attempt cannot later pay. Explicit retry may prepare a new transaction.
+  if (receipt.status === "reverted" && !recovery.effectVisible)
     throw fail(new RevertedTransaction());
+  if (receipt.status !== "success") throw new UnknownOutcome(record.hash);
+  record.minedHash = receipt.transactionHash;
+  record.minedBlock = receipt.blockNumber?.toString();
+  if (receipt.blockNumber > BigInt(session.stateBlock ?? "0"))
+    session.stateBlock = receipt.blockNumber.toString();
   record.confirmed = true;
   persist();
   return receipt;
+}
+
+/** Broadcast hashes are candidates only. Evidence needs one successful receipt. */
+export async function minedHash(config: Deployment, candidates: Hex[]) {
+  const client = publicClient(config);
+  const winners: Hex[] = [];
+  for (const hash of new Set(candidates)) {
+    try {
+      const receipt = await confirmed(
+        config,
+        await client.getTransactionReceipt({ hash }),
+      );
+      if (receipt.transactionHash === hash && receipt.status === "success")
+        winners.push(hash);
+    } catch (error) {
+      if (!(error instanceof TransactionReceiptNotFoundError))
+        throw new Error("Could not verify the scenario transaction.");
+    }
+  }
+  if (winners.length !== 1)
+    throw new Error("Expected one successful transaction for this step.");
+  return winners[0]!;
 }
 
 /**
@@ -240,6 +316,8 @@ async function confirmed(config: Deployment, receipt: TransactionReceipt) {
       const again = await client.getTransactionReceipt({
         hash: receipt.transactionHash,
       });
+      if (again.transactionHash !== receipt.transactionHash)
+        throw new UnknownOutcome(receipt.transactionHash);
       if (safe.number >= again.blockNumber) return again;
       current = again;
     }

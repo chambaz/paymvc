@@ -17,8 +17,8 @@
   },
   "deployment": "public/deployment.json",
   "funding": "Create one wallet, manually fund its devnet SOL budget, then Start demo. Budget includes account rent and fees. Faucet may require sign-in and enforce limits.",
-  "history": "Permanent operation accounts, a directory in pages of 32 owners, and per-profile activity accounts of 32 records each. Request resolution updates the original entry. SPL Token accounts supply actual balances. The program emits no events: the app reads accounts.",
-  "confirmation": "Confirmed signature (optimistic confirmation) plus expected program state read at that slot. Signed bytes are saved before broadcast. Retry the same signature until finalized block-height expiry and a history lookup from a node at the finalized slot prove it absent; then require explicit retry. Confirmed is not finalized: the saved transaction is removed after confirmation, so an abandoned confirmed block would undo a reported payment.",
+  "history": "Permanent operation accounts, a directory in pages of 32 owners, and per-profile activity accounts of 32 records each. Request resolution updates the original entry. Balances come from the associated SPL Token account for the demo mint. The program emits no events: the app reads accounts.",
+  "confirmation": "Verify the durable effect at confirmed commitment, at or after the confirmation slot when available. Confirmed blocks can roll back. Save signed bytes before broadcast. After finalized expiry, require missing history and an absent effect at or after the same finalized slot before explicit retry.",
   "hostedUrl": "https://solana-pinocchio.paymvc.com",
   "toolchains": {
     "pinocchio": "0.12.0",
@@ -69,10 +69,14 @@
         "operation_of_the_wrong_length_is_rejected"
       ],
       "C17": [
+        "decline_needs_no_token_accounts",
         "insufficient_request_approval_stays_pending",
         "distinct_requests_remain_distinct"
       ],
-      "C18": ["only_the_intended_payer_can_approve_or_decline"],
+      "C18": [
+        "only_the_intended_payer_can_approve_or_decline",
+        "resolving_a_request_requires_the_payers_signature"
+      ],
       "C19": ["paid_and_declined_are_final"],
       "C20": ["decline_needs_no_token_accounts", "paid_and_declined_are_final"],
       "C21": ["insufficient_request_approval_stays_pending"],

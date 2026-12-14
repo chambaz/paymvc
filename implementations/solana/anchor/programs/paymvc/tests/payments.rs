@@ -526,7 +526,7 @@ fn invalid_amounts_and_insufficient_funds_roll_back_records() {
     }
     assert_eq!(code(d.send(0, 1, 1, 101)), INSUFFICIENT_FUNDS);
     assert!(d.entry(0, 1).is_none());
-    assert_eq!(d.balance(0), 100);
+    assert_eq!((d.balance(0), d.balance(1)), (100, 100));
     assert_eq!((d.count(0), d.count(1)), (0, 0));
 }
 
@@ -559,6 +559,34 @@ fn self_payments_and_substituted_token_accounts_fail() {
 }
 
 #[test]
+fn a_delegate_cannot_pay_with_the_owners_credits() {
+    let mut d = Demo::new();
+    // SPL would allow this debit, so require Anchor to reject the source owner.
+    let source = credits(d.key(2));
+    let delegate =
+        spl_token::instruction::approve(&TOKEN_ID, &source, &d.key(0), &d.key(2), &[], 100)
+            .unwrap();
+    d.run(2, delegate).unwrap();
+    let mut send = d.send_ix(0, 1, 1, 5);
+    send.accounts[7].pubkey = source;
+    assert_eq!(
+        code(d.run(0, send)),
+        anchor(ErrorCode::ConstraintTokenOwner)
+    );
+    assert!(d.entry(0, 1).is_none());
+    d.request(1, 0, 2, 5).unwrap();
+    let mut approve = d.approve_ix(0, 1, 2);
+    approve.accounts[3].pubkey = source;
+    assert_eq!(
+        code(d.run(0, approve)),
+        anchor(ErrorCode::ConstraintTokenOwner)
+    );
+    assert!(d.state(1, 2) == State::Pending);
+    assert_eq!((d.balance(0), d.balance(1), d.balance(2)), (100, 100, 100));
+    assert_eq!((d.count(0), d.count(1), d.count(2)), (1, 1, 0));
+}
+
+#[test]
 fn unregistered_participants_are_rejected() {
     let mut d = Demo::new();
     // NotRegistered: the profile account of the other participant does not exist.
@@ -580,6 +608,9 @@ fn unregistered_participants_are_rejected() {
     )
     .unwrap();
     d.transfer(0, outsider, 5).unwrap();
+    assert_eq!(d.balance(0), 95);
+    assert_eq!(d.count(0), 0);
+    assert!(d.svm.get_account(&profile(d.key(7))).is_none());
     assert_eq!(d.read::<TokenAccount>(outsider).unwrap().amount, 5);
 }
 
@@ -597,6 +628,27 @@ fn another_signer_cannot_create_entries_for_the_owner() {
     assert_eq!(d.balance(0), 100);
     assert_eq!(d.count(0), 0);
     assert!(d.entry(0, 1).is_none());
+}
+
+#[test]
+fn resolving_a_request_requires_the_payers_signature() {
+    let mut d = Demo::new();
+    d.request(1, 0, 1, 20).unwrap();
+    for mut instruction in [d.approve_ix(0, 1, 1), d.decline_ix(0, 1, 1)] {
+        // Keep the real payer's address. Only the unrelated fee payer signs.
+        assert_eq!(instruction.accounts[0].pubkey, d.key(0));
+        instruction.accounts[0].is_signer = false;
+        assert_eq!(
+            code(d.run(2, instruction)),
+            anchor(ErrorCode::AccountNotSigner)
+        );
+        assert!(d.state(1, 1) == State::Pending);
+        assert_eq!((d.balance(0), d.balance(1)), (100, 100));
+        assert_eq!((d.count(0), d.count(1)), (1, 1));
+        for owner in [0, 1] {
+            assert_eq!(d.activity(owner, 1, 1), [entry(d.key(1), 1)]);
+        }
+    }
 }
 
 #[test]
@@ -651,7 +703,11 @@ fn insufficient_request_approval_stays_pending() {
     d.request(1, 0, 1, 101).unwrap();
     assert_eq!(code(d.approve(0, 1, 1)), INSUFFICIENT_FUNDS);
     assert!(d.state(1, 1) == State::Pending);
-    assert_eq!(d.balance(0), 100);
+    assert_eq!((d.balance(0), d.balance(1)), (100, 100));
+    assert_eq!((d.count(0), d.count(1)), (1, 1));
+    for owner in [0, 1] {
+        assert_eq!(d.activity(owner, 1, 1), [entry(d.key(1), 1)]);
+    }
     d.decline(0, 1, 1).unwrap();
 }
 
@@ -697,8 +753,8 @@ fn external_token_transfer_changes_balance_without_app_activity() {
     let mut d = Demo::new();
     let to = credits(d.key(0));
     d.transfer(1, to, 3).unwrap();
-    assert_eq!(d.balance(0), 103);
-    assert_eq!(d.count(0), 0);
+    assert_eq!((d.balance(0), d.balance(1)), (103, 97));
+    assert_eq!((d.count(0), d.count(1)), (0, 0));
 }
 
 #[test]

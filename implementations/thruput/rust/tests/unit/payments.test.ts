@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   addressFromBase58,
+  createSubmissionEvidence,
+  hashFromBase58,
   fixedBytes,
   fromHex0x,
   toBase58,
@@ -23,8 +25,9 @@ import {
   type Intent,
   type Session,
 } from "../../src/chain/session";
-import { ResultPending } from "../../src/chain/transactions";
+import { ResultPending, UnknownOutcome } from "../../src/chain/transactions";
 import { config } from "./fixture";
+import { fund, transferCredits } from "../../scripts/transfers";
 
 const { clientFor, transact } = vi.hoisted(() => ({
   clientFor: vi.fn(),
@@ -47,6 +50,22 @@ let directory: string[];
 /** What the deployment check reads: PayMVC's token and the token's decimals. */
 let deployed: { token: string; decimals: bigint; hashes: string[] };
 const client = {
+  discovery: {
+    network: { networkHash: hashFromBase58(config.networkHash) },
+    limits: {
+      maxSimulationGas: 100n,
+      simulationBatch: {
+        maxInvocations: 16,
+        maxGas: 1600n,
+        maxCalldataBytes: 4096,
+      },
+    },
+  },
+  getChainTip: vi.fn(),
+  getTransactionStatus: vi.fn(),
+  getTransactionReceipt: vi.fn(),
+  sendTransaction: vi.fn(),
+  waitForTransactionReceipt: vi.fn(),
   getNetworkInfo: vi.fn(),
   getContractDeployment: vi.fn(),
   readViews: vi.fn(),
@@ -60,6 +79,9 @@ const deploymentViews = () => ({
 beforeEach(() => {
   vi.restoreAllMocks();
   vi.resetAllMocks();
+  transact.mockImplementation(async (...args) => {
+    if ((await args[7](110n)) !== "matched") throw new ResultPending();
+  });
   session = newSession(config);
   directory = [];
   deployed = {
@@ -108,6 +130,16 @@ describe("deployment", () => {
   it("accepts the saved network, code, token, and decimals", async () => {
     const c = unverified();
     await expect(verifyDeployment(c)).resolves.toBe(client);
+  });
+
+  it("rechecks changed deployment claims at the same RPC and address", async () => {
+    const c = unverified();
+    await verifyDeployment(c);
+    for (const field of ["contractHash", "credits", "creditsHash"]) {
+      await expect(
+        verifyDeployment({ ...c, [field]: contact(91) }),
+      ).rejects.toThrow();
+    }
   });
 
   it("rejects a different network", async () => {
@@ -215,56 +247,66 @@ describe("contacts", () => {
 });
 
 describe("dashboard", () => {
-  it("reads absolute activity pages in batches at the balance's state height", async () => {
-    vi.spyOn(ERC20.v0_1.getBalanceOf, "viewRequest").mockImplementation(
-      (request) => ({ balanceOf: request.address }) as never,
-    );
-    vi.spyOn(app.activityCount, "viewRequest").mockReturnValue(
-      "activityCount" as never,
-    );
-    vi.spyOn(app.activity, "viewRequest").mockImplementation(
-      (request) => request.args as never,
-    );
-    const operation = fixedBytes(new Uint8Array(32).fill(7), 32);
-    const entry = {
-      from: addressFromBase58(contact(1)),
-      to: addressFromBase58(contact(2)),
-      operation,
-      amount: 1n,
-      kind: 0n,
-      state: 1n,
-    };
-    const batches: { size: number; minStateBlockHeight?: bigint }[] = [];
-    const cursors: bigint[] = [];
-    client.readViews.mockImplementation(async (request) => {
-      const { calls, minStateBlockHeight } = request;
-      if (deploymentCheck(calls)) return deploymentViews();
-      if (calls[1] === "activityCount") {
-        expect(toBase58(calls[0].balanceOf)).toBe(config.credits);
-        return { stateBlockHeight: 120n, results: [ok(100n), ok(103n)] };
-      }
-      batches.push({ size: calls.length, minStateBlockHeight });
-      return {
-        results: calls.map(({ before, limit }: Record<string, bigint>) => {
-          cursors.push(before!);
-          return ok(Array.from({ length: Number(limit) }, () => entry));
-        }),
+  it.each([16, 3])(
+    "reads absolute activity pages at the balance's state height with a batch cap of %i",
+    async (cap) => {
+      client.discovery.limits.simulationBatch.maxInvocations = cap;
+      vi.spyOn(ERC20.v0_1.getBalanceOf, "viewRequest").mockImplementation(
+        (request) => ({ balanceOf: request.address }) as never,
+      );
+      vi.spyOn(app.activityCount, "viewRequest").mockReturnValue(
+        "activityCount" as never,
+      );
+      vi.spyOn(app.activity, "viewRequest").mockImplementation(
+        (request) =>
+          ({
+            ...request.args,
+            request: { calldata: new Uint8Array(48) },
+          }) as never,
+      );
+      const operation = fixedBytes(new Uint8Array(32).fill(7), 32);
+      const entry = {
+        from: addressFromBase58(contact(1)),
+        to: addressFromBase58(contact(2)),
+        operation,
+        amount: 1n,
+        kind: 0n,
+        state: 1n,
       };
-    });
-    const result = await readDashboard(config, session, 100);
-    expect(result.balance).toBe(100n);
-    expect(result.count).toBe(103n);
-    expect(result.entries).toHaveLength(100);
-    expect(result.entries[0]!.id).toBe(entryId(contact(1), toHex0x(operation)));
-    // Each page starts at an absolute history index, newest first.
-    expect(cursors).toEqual(
-      Array.from({ length: 20 }, (_, i) => 103n - 5n * BigInt(i)),
-    );
-    expect(batches).toEqual([
-      { size: 16, minStateBlockHeight: 120n },
-      { size: 4, minStateBlockHeight: 120n },
-    ]);
-  });
+      const batches: { size: number; minStateBlockHeight?: bigint }[] = [];
+      const cursors: bigint[] = [];
+      client.readViews.mockImplementation(async (request) => {
+        const { calls, minStateBlockHeight } = request;
+        if (deploymentCheck(calls)) return deploymentViews();
+        if (calls[1] === "activityCount") {
+          expect(toBase58(calls[0].balanceOf)).toBe(config.credits);
+          return { stateBlockHeight: 120n, results: [ok(100n), ok(103n)] };
+        }
+        batches.push({ size: calls.length, minStateBlockHeight });
+        return {
+          results: calls.map(({ before, limit }: Record<string, bigint>) => {
+            cursors.push(before!);
+            return ok(Array.from({ length: Number(limit) }, () => entry));
+          }),
+        };
+      });
+      const result = await readDashboard(config, session, 100);
+      expect(result.balance).toBe(100n);
+      expect(result.count).toBe(103n);
+      expect(result.entries).toHaveLength(100);
+      expect(result.entries[0]!.id).toBe(
+        entryId(contact(1), toHex0x(operation)),
+      );
+      // Each page starts at an absolute history index, newest first.
+      expect(cursors).toEqual(
+        Array.from({ length: 20 }, (_, i) => 103n - 5n * BigInt(i)),
+      );
+      expect(batches.map((b) => b.size)).toEqual(
+        cap === 16 ? [16, 4] : [3, 3, 3, 3, 3, 3, 2],
+      );
+      expect(batches.every((b) => b.minStateBlockHeight === 120n)).toBe(true);
+    },
+  );
 });
 
 describe("registration", () => {
@@ -333,16 +375,25 @@ describe("payments", () => {
             toHex0x(method.entrypoint) === toHex0x(call.entrypoint),
         )?.[0],
     );
-  const chainEntry = (from: string, to: string, kind: bigint, state: bigint) =>
-    ({
-      from: addressFromBase58(from),
-      to: addressFromBase58(to),
-      amount: 5n,
-      kind,
-      state,
-    }) as never;
+  const chainEntry = (
+    from: string,
+    to: string,
+    kind: bigint,
+    state: bigint,
+  ) => ({
+    from: addressFromBase58(from),
+    to: addressFromBase58(to),
+    amount: 5n,
+    kind,
+    state,
+  });
   const entryView = (value: unknown) =>
-    vi.spyOn(app.entry, "view").mockResolvedValue({ value } as never);
+    vi.spyOn(app.entry, "view").mockImplementation(
+      async ({ args }) =>
+        ({
+          value: value && { operation: args.operation, ...value },
+        }) as never,
+    );
   /** A resolution first reads the pending request, then the resolved entry. */
   const resolvedView = (from: string, state: bigint) =>
     entryView(
@@ -362,6 +413,119 @@ describe("payments", () => {
     balanceView(100n);
     registeredView(true);
   });
+
+  async function interruptAfterAdmission() {
+    const actual = await vi.importActual<
+      typeof import("../../src/chain/transactions")
+    >("../../src/chain/transactions");
+    transact.mockImplementation(actual.transact);
+    client.getChainTip.mockResolvedValue({ blockHeight: 100n });
+    client.sendTransaction.mockImplementation(
+      async ({ signedTransaction }) => ({
+        admission: "accepted",
+        transactionHash: createSubmissionEvidence(
+          signedTransaction,
+          client.discovery.network.networkHash,
+        ).transactionHash,
+      }),
+    );
+    client.waitForTransactionReceipt.mockRejectedValue(
+      new Error("interrupted"),
+    );
+  }
+
+  it.each(["fund", "external"])(
+    "keeps %s unresolved after expiry without a receipt",
+    async (kind) => {
+      await interruptAfterAdmission();
+      const run = () =>
+        kind === "fund"
+          ? fund(config, session, peer, () => {})
+          : transferCredits(config, session, peer, 3n, () => {});
+      await expect(run()).rejects.toBeInstanceOf(UnknownOutcome);
+      const original = structuredClone(session.journal);
+      client.getTransactionStatus.mockResolvedValue({
+        status: "dropped",
+        error: { source: "scheduler", name: "expired", code: 4 },
+      });
+      client.getTransactionReceipt.mockResolvedValue(null);
+      client.getChainTip.mockResolvedValue({ blockHeight: 400n });
+      await expect(run()).rejects.toBeInstanceOf(UnknownOutcome);
+      expect(session.journal).toEqual(original);
+      expect(Object.values(original)[0]?.confirmed).toBe(false);
+      expect(client.sendTransaction).toHaveBeenCalledOnce();
+    },
+  );
+
+  it.each([
+    ["approve", 2n, "declined"],
+    ["decline", 1n, "paid"],
+    ["approve", 1n, "matched"],
+    ["decline", 2n, "matched"],
+    ["send", 1n, "matched"],
+    ["request", 2n, "matched"],
+  ] as const)(
+    "reconciles a missing receipt for %s with terminal state %i",
+    async (action, state, result) => {
+      await interruptAfterAdmission();
+      const owner = accountFor(session).address;
+      const creating = action === "send" || action === "request";
+      const intent = {
+        action,
+        recipient: peer,
+        amount: "5",
+        id: creating ? "" : entryId(peer, operationId()),
+        operation: operationId(),
+      };
+      session.intent = intent;
+      const label = `${intent.operation}:${action}`;
+      const row = (state: bigint) =>
+        chainEntry(
+          creating ? owner : peer,
+          creating ? peer : owner,
+          action === "send" ? 0n : 1n,
+          state,
+        );
+      entryView(row(0n));
+      await expect(execute(intent)).rejects.toBeInstanceOf(UnknownOutcome);
+      const original = session.journal[label]!.hash;
+      session = structuredClone(session);
+      client.getTransactionStatus.mockResolvedValue({ status: "unknown" });
+      client.getTransactionReceipt.mockResolvedValue(null);
+      client.getChainTip.mockResolvedValue({ blockHeight: 400n });
+      if (action === "approve" && result === "matched") {
+        for (const mismatch of [
+          null,
+          { amount: 6n },
+          { kind: 0n },
+          { from: addressFromBase58(contact(9)) },
+          { to: addressFromBase58(contact(9)) },
+          { operation: new Uint8Array(32) },
+        ]) {
+          entryView(mismatch && { ...row(state), ...mismatch });
+          await expect(execute(intent)).rejects.toBeInstanceOf(UnknownOutcome);
+          expect(session.journal[label]).toMatchObject({
+            hash: original,
+            confirmed: false,
+          });
+        }
+      }
+      entryView(row(state));
+      if (result === "matched") {
+        await execute(intent);
+        expect(session.journal[label]).toMatchObject({
+          hash: original,
+          confirmed: true,
+        });
+      } else {
+        await expect(execute(intent)).rejects.toThrow(`already ${result}`);
+        expect(session.intent).toBeNull();
+        expect(session.journal[label]).toBeUndefined();
+      }
+      expect(session.stateHeight).toBe("400");
+      expect(client.sendTransaction).toHaveBeenCalledOnce();
+    },
+  );
 
   it("refuses an unregistered recipient before signing", async () => {
     registeredView(false);
@@ -415,9 +579,10 @@ describe("payments", () => {
       "does not match the chain",
     );
     expect(transact).not.toHaveBeenCalled();
-    // A decline moves nothing, so its amount is not checked.
-    await respond("decline", "6").catch(() => {});
-    expect(transact).toHaveBeenCalledOnce();
+    await expect(respond("decline", "6")).rejects.toThrow(
+      "does not match the chain",
+    );
+    expect(transact).not.toHaveBeenCalled();
   });
 
   it("reconciles a saved response without the checks before signing", async () => {

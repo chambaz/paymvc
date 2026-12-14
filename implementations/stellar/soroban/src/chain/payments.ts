@@ -12,6 +12,7 @@ import {
 import {
   readContract,
   ResultPending,
+  RevertedTransaction,
   transact,
   type Progress,
 } from "./transactions";
@@ -25,6 +26,7 @@ async function call<T>(
   contract: string,
   method: string,
   args: object = {},
+  minLedger?: number,
 ): Promise<T> {
   const retval = await readContract(
     c,
@@ -32,6 +34,7 @@ async function call<T>(
     contract,
     method,
     spec.funcArgsToScVals(method, args),
+    minLedger,
   );
   return spec.funcResToNative(method, retval) as T;
 }
@@ -41,7 +44,8 @@ export const readApp = <T>(
   source: string,
   method: string,
   args?: object,
-) => call<T>(c, source, paymvcSpec, c.contract, method, args);
+  minLedger?: number,
+) => call<T>(c, source, paymvcSpec, c.contract, method, args, minLedger);
 /** A read of contracts/credits, the SEP-41 token. */
 export const readToken = <T>(
   c: Deployment,
@@ -109,7 +113,15 @@ export async function fundingBudget(c: Deployment, owner: string) {
 const verified = new Set<string>();
 
 export async function verifyDeployment(c: Deployment) {
-  if (verified.has(c.contract)) return;
+  const identity = JSON.stringify([
+    c.rpcUrl,
+    c.passphrase,
+    c.contract,
+    c.codeHash,
+    c.token,
+    c.tokenHash,
+  ]);
+  if (verified.has(identity)) return;
   const client = server(c);
   if ((await client.getNetwork()).passphrase !== c.passphrase)
     throw new Error("This RPC belongs to a different network.");
@@ -149,18 +161,23 @@ export async function verifyDeployment(c: Deployment) {
   ]);
   if (token !== c.token || decimals !== 0)
     throw new Error("Deployment token configuration does not match the app.");
-  verified.add(c.contract);
+  verified.add(identity);
 }
 // Reads the newest `limit` entries. `before` is an absolute history index, so a
 // record that lands between page reads cannot shift or repeat a row.
-export async function readDashboard(c: Deployment, s: Session, limit = 50) {
+export async function readDashboard(
+  c: Deployment,
+  s: Session,
+  limit = 50,
+  cursor?: bigint,
+) {
   const owner = accountFor(s).address;
   const [balance, count] = await Promise.all([
     readToken<bigint>(c, owner, "balance", { id: owner }),
     readApp<bigint>(c, owner, "activity_count", { account: owner }),
   ]);
   const entries: ActivityEntry[] = [];
-  for (let before = count; before > 0n && entries.length < limit;) {
+  for (let before = cursor ?? count; before > 0n && entries.length < limit;) {
     const page = (
       await readApp<RawEntry[]>(c, owner, "activity", {
         account: owner,
@@ -180,13 +197,13 @@ export function payments(
   persist: () => void,
   progress: Progress,
 ) {
-  const read = <T>(method: string, args: object) =>
-    readApp<T>(c, accountFor(s).address, method, args);
+  const read = <T>(method: string, args: object, minLedger?: number) =>
+    readApp<T>(c, accountFor(s).address, method, args, minLedger);
   const invoke = (
     label: string,
     method: string,
     args: object,
-    absent: () => Promise<boolean>,
+    effect: (minLedger: number) => Promise<boolean>,
   ) =>
     transact(
       c,
@@ -200,7 +217,7 @@ export function payments(
           ...paymvcSpec.funcArgsToScVals(method, args),
         ),
       ],
-      absent,
+      effect,
     );
   /** The chain shows the effect of a saved transaction, so it is confirmed. */
   const confirmSaved = (label: string) => {
@@ -222,17 +239,23 @@ export function payments(
     validateOperation(operation);
     if (!creating && intent.id !== `${from}:${operation}`)
       throw new Error("The request ID does not match its requester.");
-    const check = async () => {
-      const raw = await read<RawEntry | null>("entry", {
-        from,
-        operation: operationBytes(operation),
-      });
+    const check = async (minLedger?: number) => {
+      const raw = await read<RawEntry | null>(
+        "entry",
+        {
+          from,
+          operation: operationBytes(operation),
+        },
+        minLedger,
+      );
       if (raw === null || raw === undefined) return false;
       const entry = parseEntry(raw);
       if (
         entry.from !== from ||
         entry.to !== (creating ? intent.recipient : actor) ||
         entry.amount !== amount ||
+        entry.operation !== operation ||
+        (intent.action === "send" && entry.state !== "Paid") ||
         entry.kind !== (intent.action === "send" ? "Transfer" : "Request")
       )
         throw new Error(
@@ -240,10 +263,14 @@ export function payments(
         );
       if (creating) return true;
       const expected = intent.action === "approve" ? "Paid" : "Declined";
-      if (entry.state !== "Pending" && entry.state !== expected)
-        throw new Error(
-          "This request has already been resolved. Refresh its status.",
+      if (entry.state !== "Pending" && entry.state !== expected) {
+        delete s.journal[intent.operation];
+        if (s.intent?.operation === intent.operation) s.intent = null;
+        persist();
+        throw new RevertedTransaction(
+          `This request is already ${entry.state}. You cannot ${intent.action} it.`,
         );
+      }
       return entry.state === expected;
     };
     // The entry proves the effect, even after RPC history no longer has the transaction.
@@ -267,7 +294,7 @@ export function payments(
               operation: operationBytes(operation),
             }
           : { payer: actor, from, operation: operationBytes(operation) },
-      async () => !(await check()),
+      check,
     );
     if (!(await check())) throw new ResultPending();
   }
@@ -279,16 +306,11 @@ export function payments(
     if (!Object.keys(s.journal).length && budget.balance < budget.required)
       throw new FundingRequired();
     progress("Registering your wallet");
-    const registered = () => read<boolean>("registered", { account: visitor });
+    const registered = (minLedger?: number) =>
+      read<boolean>("registered", { account: visitor }, minLedger);
     // Only this wallet's signature can register it, so membership proves the saved transaction.
     if (await registered()) confirmSaved("register");
-    else
-      await invoke(
-        "register",
-        "register",
-        { owner: visitor },
-        async () => !(await registered()),
-      );
+    else await invoke("register", "register", { owner: visitor }, registered);
     if ((await registered()) !== true) throw new ResultPending();
     s.ready = true;
     persist();
@@ -306,9 +328,9 @@ export async function readContacts(c: Deployment, s: Session, start: bigint) {
   const addresses: string[] = [];
   let next = start;
   for (const address of page) {
+    if (addresses.length === 5 && address !== owner) break;
     next++;
     if (address !== owner) addresses.push(address);
-    if (addresses.length === 5) break;
   }
   let more = next < total || next < start + BigInt(page.length);
   // The count and the page are separate reads. A registration between them can make a
