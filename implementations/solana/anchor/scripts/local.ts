@@ -83,6 +83,7 @@ try {
     { stdio: "inherit" },
   );
   execFileSync("npx", ["tsx", "scripts/initialize.ts", "--local"], {
+    env: { ...process.env, RPC_URL: "http://127.0.0.1:8899" },
     stdio: "inherit",
   });
   vite = spawn(

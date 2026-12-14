@@ -3,7 +3,7 @@
  * keys never mix with global keys.
  */
 import { spawnSync } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 /**
@@ -11,6 +11,16 @@ import { resolve } from "node:path";
  * defaults, so it runs beside a developer's own `thruput node`.
  */
 export const LOCAL_RPC_URL = "http://127.0.0.1:9590";
+
+export function deployerSeed(network: "local" | "futurenet") {
+  const { keypair_hex } = JSON.parse(
+    readFileSync(
+      `.local/${network}-cli/thruput/keys/${network}-deployer.json`,
+      "utf8",
+    ),
+  );
+  return `0x${keypair_hex.slice(0, 64)}`;
+}
 
 export class CliError extends Error {
   constructor(

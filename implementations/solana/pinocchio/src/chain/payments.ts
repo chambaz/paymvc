@@ -8,21 +8,28 @@ import {
   isSome,
   parseBase64RpcAccount,
   type Address,
+  type MaybeEncodedAccount,
+  type ReadonlyUint8Array,
+  type Account,
   type Instruction,
   type TransactionSigner,
 } from "@solana/kit";
+import { SYSTEM_PROGRAM_ADDRESS } from "@solana-program/system";
 import {
   decodeToken,
-  fetchMint,
+  decodeMint,
+  getMintSize,
+  AccountState,
   findAssociatedTokenPda,
   getCreateAssociatedTokenIdempotentInstruction,
   getTokenSize,
   TOKEN_PROGRAM_ADDRESS,
 } from "@solana-program/token";
 import {
-  fetchMaybeProfile,
-  fetchMaybeEntry,
-  fetchEntry,
+  decodeEntry,
+  type Entry,
+  getEntryDiscriminatorBytes,
+  getProfileDiscriminatorBytes,
   fetchAllActivity,
   fetchAllEntry,
   decodeDirectory,
@@ -65,6 +72,49 @@ const UPGRADEABLE_LOADER = address(
   "BPFLoaderUpgradeab1e11111111111111111111111",
 );
 
+// A transfer of lamports to a PDA leaves an empty system account, not application data.
+function checked(
+  account: MaybeEncodedAccount,
+  owner: Address,
+  size: number,
+  discriminator?: ReadonlyUint8Array,
+): MaybeEncodedAccount {
+  if (!account.exists) return account;
+  if (account.programAddress === SYSTEM_PROGRAM_ADDRESS && !account.data.length)
+    return { address: account.address, exists: false };
+  if (
+    account.programAddress !== owner ||
+    account.data.length !== size ||
+    discriminator?.some((byte, i) => account.data[i] !== byte)
+  )
+    throw new Error(
+      "Unexpected account owner or data. Check the deployment configuration.",
+    );
+  return account;
+}
+function profile(c: Deployment, account: MaybeEncodedAccount) {
+  return decodeProfile(
+    checked(
+      account,
+      c.program,
+      getProfileSize(),
+      getProfileDiscriminatorBytes(),
+    ),
+  );
+}
+async function readRaw(c: Deployment, key: Address, minContextSlot?: bigint) {
+  const { context, value } = await rpc(c)
+    .getAccountInfo(key, { encoding: "base64", commitment, minContextSlot })
+    .send();
+  if (minContextSlot !== undefined && context.slot < minContextSlot)
+    throw new ResultPending();
+  return { slot: context.slot, account: parseBase64RpcAccount(key, value) };
+}
+export async function readMint(c: Deployment, minContextSlot?: bigint) {
+  const { account } = await readRaw(c, await pda(c, "mint"), minContextSlot);
+  return decodeMint(checked(account, TOKEN_PROGRAM_ADDRESS, getMintSize()));
+}
+
 /** Deployments that passed verification in this page. The program cannot change. */
 const verified = new Set<string>();
 
@@ -72,9 +122,9 @@ const verified = new Set<string>();
  * Checks the network, that the program is immutable (no upgrade authority), and the demo
  * mint. A program with an upgrade authority could change under existing sessions.
  */
-export async function verifyDeployment(c: Deployment) {
-  const id = `${c.genesisHash}:${c.program}`;
-  if (verified.has(id)) return;
+export async function verifyDeployment(c: Deployment, minContextSlot?: bigint) {
+  const id = `${c.network}:${c.genesisHash}:${c.program}`;
+  if (minContextSlot === undefined && verified.has(id)) return;
   const client = rpc(c);
   if ((await client.getGenesisHash().send()) !== c.genesisHash)
     throw new Error(
@@ -82,7 +132,7 @@ export async function verifyDeployment(c: Deployment) {
     );
   const [program, mint] = await Promise.all([
     client.getAccountInfo(c.program, { encoding: "base64", commitment }).send(),
-    fetchMint(client, await pda(c, "mint"), { commitment }),
+    readMint(c, minContextSlot),
   ]);
   const fail = () =>
     new Error(
@@ -121,7 +171,8 @@ export async function verifyDeployment(c: Deployment) {
   )
     throw fail();
   if (
-    mint.programAddress !== TOKEN_PROGRAM_ADDRESS ||
+    !mint.exists ||
+    !mint.data.isInitialized ||
     mint.data.decimals !== 0 ||
     !isSome(mint.data.mintAuthority) ||
     mint.data.mintAuthority.value !== (await pda(c, "authority")) ||
@@ -172,6 +223,8 @@ async function snapshot(
       minContextSlot,
     })
     .send();
+  if (minContextSlot !== undefined && context.slot < minContextSlot)
+    throw new ResultPending();
   return {
     slot: context.slot,
     accounts: value.map((account, i) =>
@@ -220,21 +273,21 @@ export async function fundingBudget(c: Deployment, visitor: Address) {
   const estimate =
     profile + token + members + 8n * entry + 2n * activity + 5_000_000n;
   const required = estimate > 50_000_000n ? estimate : 50_000_000n;
-  const { value: balance } = await client
+  const { context, value: balance } = await client
     .getBalance(visitor, { commitment })
     .send();
-  return { balance, required };
+  return { balance, required, slot: context.slot };
 }
 
 /**
  * The credits in an owner's associated token account, the account that the app
  * spends from. A wallet can close an empty one, so a missing account holds 0.
  */
-async function credits(c: Deployment, owner: Address) {
+async function credits(c: Deployment, owner: Address, minContextSlot?: bigint) {
   const {
     slot,
     accounts: [account],
-  } = await snapshot(c, [await tokenAddress(c, owner)]);
+  } = await snapshot(c, [await tokenAddress(c, owner)], minContextSlot);
   return { slot, balance: await tokenBalance(c, owner, account!) };
 }
 /** The verified balance of `owner`'s associated token account, read as `account`. */
@@ -243,10 +296,12 @@ async function tokenBalance(
   owner: Address,
   account: Parameters<typeof decodeToken>[0],
 ) {
-  const token = decodeToken(account);
+  const token = decodeToken(
+    checked(account, TOKEN_PROGRAM_ADDRESS, getTokenSize()),
+  );
   if (!token.exists) return 0n;
   if (
-    token.programAddress !== TOKEN_PROGRAM_ADDRESS ||
+    token.data.state !== AccountState.Initialized ||
     token.data.owner !== owner ||
     token.data.mint !== (await pda(c, "mint"))
   )
@@ -307,12 +362,13 @@ export function payments(
   async function requireLamports(owner: Address, sizes: number[]) {
     // A system account must end a transaction empty or rent-exempt, so the payer also
     // keeps the minimum for a zero-byte account.
-    const [{ value: balance }, ...rents] = await Promise.all([
-      client.getBalance(owner, { commitment }).send(),
+    const [{ context, value: balance }, ...rents] = await Promise.all([
+      client.getBalance(owner, { commitment, minContextSlot: readSlot }).send(),
       ...[0, ...sizes].map((size) =>
         client.getMinimumBalanceForRentExemption(BigInt(size)).send(),
       ),
     ]);
+    track(context.slot);
     const fee = 10_000n;
     if (balance < rents.reduce((sum, rent) => sum + rent, fee))
       throw new Error(
@@ -322,26 +378,34 @@ export function payments(
   /** Creates `owner`'s credit account if it was closed, so that it can receive credits. */
   async function tokenAccountFor(payer: TransactionSigner, owner: Address) {
     const ata = await tokenAddress(c, owner);
-    const exists = (
-      await client
-        .getAccountInfo(ata, { encoding: "base64", commitment })
-        .send()
-    ).value;
-    const instructions: Instruction[] = exists
-      ? []
-      : [
-          getCreateAssociatedTokenIdempotentInstruction({
-            payer,
-            ata,
-            owner,
-            mint: await pda(c, "mint"),
-          }),
-        ];
-    return { instructions, size: exists ? 0 : getTokenSize() };
+    const { slot, account } = await readRaw(c, ata, readSlot);
+    track(slot);
+    const token = checked(account, TOKEN_PROGRAM_ADDRESS, getTokenSize());
+    if (token.exists) await tokenBalance(c, owner, token);
+    const instructions: Instruction[] = [
+      getCreateAssociatedTokenIdempotentInstruction({
+        payer,
+        ata,
+        owner,
+        mint: await pda(c, "mint"),
+      }),
+    ];
+    return { instructions, size: token.exists ? 0 : getTokenSize() };
   }
 
+  async function readEntry(id: Address, minContextSlot?: bigint) {
+    const { account, slot } = await readRaw(c, id, minContextSlot);
+    track(slot);
+    return decodeEntry(
+      checked(account, c.program, getEntrySize(), getEntryDiscriminatorBytes()),
+    );
+  }
   async function execute(intent: Intent) {
-    readSlot = undefined;
+    await apply(intent);
+    s.stateSlot = readSlot?.toString();
+  }
+  async function apply(intent: Intent) {
+    readSlot = s.stateSlot ? BigInt(s.stateSlot) : undefined;
     const { amount } = parseIntent(intent);
     await verifyDeployment(c);
     const actor = accountFor(s).address;
@@ -352,8 +416,7 @@ export function payments(
         throw new Error("Choose someone other than yourself.");
       const id = await entryAddress(c, actor, intent.operation);
       const kind = intent.action === "send" ? Kind.Transfer : Kind.Request;
-      const verify = (account: Awaited<ReturnType<typeof fetchEntry>>) => {
-        verifyOwner(c, account);
+      const verify = (account: Account<Entry>) => {
         if (
           account.data.from !== actor ||
           account.data.to !== recipient ||
@@ -364,22 +427,10 @@ export function payments(
             "The saved operation does not match its on-chain record.",
           );
       };
-      const read = (minContextSlot?: bigint) =>
-        fetchMaybeEntry(client, id, { commitment, minContextSlot });
-      const previous = await read();
+      const read = (minContextSlot?: bigint) => readEntry(id, minContextSlot);
+      const previous = await read(readSlot);
       if (previous.exists) {
         verify(previous);
-        // A matching effect and saved confirmation survive RPC history pruning.
-        const saved = s.journal[intent.operation];
-        if (saved && !saved.confirmed)
-          await transact(
-            c,
-            s,
-            persist,
-            progress,
-            intent.operation,
-            async () => [],
-          );
         return;
       }
       let slot: bigint;
@@ -394,19 +445,22 @@ export function payments(
             const {
               slot: profileSlot,
               accounts: [fromAccount, toAccount],
-            } = await snapshot(c, [
-              await profileAddress(c, actor),
-              await profileAddress(c, recipient),
-            ]);
+            } = await snapshot(
+              c,
+              [
+                await profileAddress(c, actor),
+                await profileAddress(c, recipient),
+              ],
+              readSlot,
+            );
             track(profileSlot);
-            const fromProfile = decodeProfile(fromAccount!);
-            const toProfile = decodeProfile(toAccount!);
+            const fromProfile = profile(c, fromAccount!);
+            const toProfile = profile(c, toAccount!);
             if (!fromProfile.exists)
               throw new Error("This wallet is not registered.");
             if (!toProfile.exists)
               throw new Error("Choose a registered PayMVC account.");
-            verifyOwner(c, fromProfile);
-            verifyOwner(c, toProfile);
+
             const counts = [
               fromProfile.data.activityCount,
               toProfile.data.activityCount,
@@ -437,7 +491,7 @@ export function payments(
                 ),
               ];
             }
-            const held = await credits(c, actor);
+            const held = await credits(c, actor, readSlot);
             track(held.slot);
             if (held.balance < amount)
               throw new Error(
@@ -466,6 +520,12 @@ export function payments(
             ];
           },
           () => readSlot,
+          async (slot) => {
+            const landed = await read(slot);
+            if (!landed.exists) return "absent";
+            verify(landed);
+            return "present";
+          },
         );
       } catch (error) {
         const earlier = await landedEarlier(error, read, (landed) => {
@@ -482,78 +542,90 @@ export function payments(
       verify(result);
     } else {
       const id = address(intent.id);
-      const read = (minContextSlot?: bigint) =>
-        fetchEntry(client, id, { commitment, minContextSlot });
-      const entry = await read();
-      verifyOwner(c, entry);
-      if (entry.data.from !== intent.recipient || entry.data.amount !== amount)
-        throw new Error(
-          "The saved operation does not match its on-chain record.",
-        );
-      if (entry.data.to !== actor || entry.data.kind !== Kind.Request)
-        throw new Error("Only the intended payer can resolve a request.");
+      const read = async (minContextSlot?: bigint) => {
+        const entry = await readEntry(id, minContextSlot);
+        if (!entry.exists) throw new ResultPending();
+        if (
+          entry.data.from !== intent.recipient ||
+          entry.data.amount !== amount
+        )
+          throw new Error(
+            "The saved operation does not match its on-chain record.",
+          );
+        if (entry.data.to !== actor || entry.data.kind !== Kind.Request)
+          throw new Error("Only the intended payer can resolve a request.");
+        return entry;
+      };
+      const entry = await read(readSlot);
       const approve = intent.action === "approve";
       const expected = approve ? State.Paid : State.Declined;
-      if (entry.data.state !== State.Pending && entry.data.state !== expected)
+      if (entry.data.state === expected) return;
+      if (entry.data.state !== State.Pending) {
+        // A terminal opposite resolution makes this operation impossible.
+        delete s.journal[intent.operation];
+        if (s.intent?.operation === intent.operation) s.intent = null;
+        persist();
         throw new Error(
-          "This request has already been resolved. Refresh its status.",
+          approve
+            ? "This request was declined. No payment was made."
+            : "This request was paid and cannot be declined.",
         );
-      let slot: bigint | undefined;
-      const saved = s.journal[intent.operation];
-      if ((saved && !saved.confirmed) || entry.data.state === State.Pending) {
-        try {
-          slot = await transact(
-            c,
-            s,
-            persist,
-            progress,
-            intent.operation,
-            async () => {
-              // The entry address is derived from (from, operation). Decline needs no token accounts.
-              const input = {
-                payer: signer,
-                from: entry.data.from,
-                operation: entry.data.operation,
-              };
-              if (!approve) {
-                await requireLamports(actor, []);
-                return [await getDeclineInstructionAsync(input, program)];
-              }
-              const held = await credits(c, actor);
-              track(held.slot);
-              if (held.balance < entry.data.amount)
-                throw new Error(
-                  "Not enough demo credits. No payment was completed.",
-                );
-              const receiver = await tokenAccountFor(signer, entry.data.from);
-              await requireLamports(
-                actor,
-                receiver.size ? [receiver.size] : [],
+      }
+      let slot: bigint;
+      try {
+        slot = await transact(
+          c,
+          s,
+          persist,
+          progress,
+          intent.operation,
+          async () => {
+            // The entry address is derived from (from, operation). Decline needs no token accounts.
+            const input = {
+              payer: signer,
+              from: entry.data.from,
+              operation: entry.data.operation,
+            };
+            if (!approve) {
+              await requireLamports(actor, []);
+              return [await getDeclineInstructionAsync(input, program)];
+            }
+            const held = await credits(c, actor, readSlot);
+            track(held.slot);
+            if (held.balance < entry.data.amount)
+              throw new Error(
+                "Not enough demo credits. No payment was completed.",
               );
-              return [
-                ...receiver.instructions,
-                await getApproveInstructionAsync(
-                  {
-                    ...input,
-                    payerCredits: await tokenAddress(c, actor),
-                    fromCredits: await tokenAddress(c, entry.data.from),
-                  },
-                  program,
-                ),
-              ];
-            },
-            () => readSlot,
-          );
-        } catch (error) {
-          // As for a payment: an earlier attempt may have resolved the request already.
-          const earlier = await landedEarlier(
-            error,
-            read,
-            (entry) => entry.data.state === expected,
-          );
-          if (!earlier) throw error;
-          return;
-        }
+            const receiver = await tokenAccountFor(signer, entry.data.from);
+            await requireLamports(actor, receiver.size ? [receiver.size] : []);
+            return [
+              ...receiver.instructions,
+              await getApproveInstructionAsync(
+                {
+                  ...input,
+                  payerCredits: await tokenAddress(c, actor),
+                  fromCredits: await tokenAddress(c, entry.data.from),
+                },
+                program,
+              ),
+            ];
+          },
+          () => readSlot,
+          async (slot) => {
+            const { data } = await read(slot);
+            if (data.state === State.Pending) return "absent";
+            return data.state === expected ? "present" : "conflict";
+          },
+        );
+      } catch (error) {
+        // As for a payment: an earlier attempt may have resolved the request already.
+        const earlier = await landedEarlier(
+          error,
+          read,
+          (entry) => entry.data.state === expected,
+        );
+        if (!earlier) throw error;
+        return;
       }
       const resolved = await read(slot).catch(pending);
       if (resolved.data.state !== expected) throw new ResultPending();
@@ -561,7 +633,7 @@ export function payments(
   }
 
   async function setup() {
-    readSlot = undefined;
+    readSlot = s.stateSlot ? BigInt(s.stateSlot) : undefined;
     progress("Checking deployment and testnet funding");
     await verifyDeployment(c);
     const visitor = accountFor(s).address;
@@ -569,18 +641,19 @@ export function payments(
     if (!Object.keys(s.journal).length && budget.balance < budget.required)
       throw new FundingRequired(visitor, budget.required);
     const owner = await signerFor(s);
-    const saved = await fetchMaybeProfile(
-      client,
-      await profileAddress(c, owner.address),
-      { commitment },
-    );
-    if (saved.exists) {
-      verifyOwner(c, saved);
-    }
-    let slot: bigint | undefined;
-    const registration = s.journal.register;
-    if (!saved.exists || (registration && !registration.confirmed))
-      slot = await transact(
+    track(budget.slot);
+    const key = await profileAddress(c, visitor);
+    const registered = async (minContextSlot?: bigint) => {
+      const { slot, account } = await readRaw(c, key, minContextSlot);
+      track(slot);
+      const saved = profile(c, account);
+      if (!saved.exists) return false;
+      if (saved.data.owner !== visitor)
+        throw new Error("The registered wallet does not match this session.");
+      return true;
+    };
+    if (!(await registered(readSlot))) {
+      const slot = await transact(
         c,
         s,
         persist,
@@ -590,7 +663,7 @@ export function payments(
           const {
             slot: directorySlot,
             accounts: [account],
-          } = await snapshot(c, [await pda(c, "directory")]);
+          } = await snapshot(c, [await pda(c, "directory")], readSlot);
           track(directorySlot);
           const directory = decodeDirectory(account!);
           if (!directory.exists)
@@ -616,16 +689,11 @@ export function payments(
           ];
         },
         () => readSlot,
+        async (slot) => ((await registered(slot)) ? "present" : "absent"),
       );
-    const registered = await fetchMaybeProfile(
-      client,
-      await profileAddress(c, owner.address),
-      { commitment, minContextSlot: slot },
-    ).catch(pending);
-    if (!registered.exists) throw new ResultPending();
-    verifyOwner(c, registered);
-    if (registered.data.owner !== visitor)
-      throw new Error("The registered wallet does not match this session.");
+      if (!(await registered(slot).catch(pending))) throw new ResultPending();
+    }
+    s.stateSlot = readSlot?.toString();
     s.ready = true;
     persist();
     progress("");
@@ -668,14 +736,17 @@ export async function readContacts(c: Deployment, s: Session, offset: bigint) {
     }),
   );
   const addresses: Address[] = [];
+  const self = accountFor(s).address;
   let next = offset;
   for (const index of indexes) {
     const owner = byPage.get(index / DIRECTORY_PAGE)![
       Number(index % DIRECTORY_PAGE)
     ]!;
+    if (owner !== self) {
+      if (addresses.length === 5) break;
+      addresses.push(owner);
+    }
     next++;
-    if (owner !== accountFor(s).address) addresses.push(owner);
-    if (addresses.length === 5) break;
   }
   return { addresses, next: next < count ? next : undefined };
 }
@@ -692,13 +763,13 @@ export async function readAccount(c: Deployment, owner: Address) {
     await profileAddress(c, owner),
     await tokenAddress(c, owner),
   ]);
-  const profile = decodeProfile(profileAccount!);
-  if (!profile.exists) throw new Error("This wallet is not registered.");
-  verifyOwner(c, profile);
+  const registered = profile(c, profileAccount!);
+  if (!registered.exists) throw new Error("This wallet is not registered.");
+
   return {
     slot,
     balance: await tokenBalance(c, owner, tokenAccount!),
-    count: profile.data.activityCount,
+    count: registered.data.activityCount,
   };
 }
 
@@ -710,6 +781,10 @@ export async function readDashboard(
 ) {
   const visitor = accountFor(s).address;
   const { slot, balance, count } = await readAccount(c, visitor);
+  if (slot < BigInt(s.stateSlot ?? "0"))
+    throw new Error(
+      "The node is behind the confirmed request. Refresh to try again.",
+    );
   // Read pages with an absolute cursor: each page holds the records with index < `before`.
   // A record that lands between reads gets a new, higher index, so it never shifts a later page.
   const entries: Awaited<ReturnType<typeof readActivity>> = [];
@@ -728,6 +803,7 @@ export async function readDashboard(
   return {
     balance,
     count,
+    canReorganize: true,
     entries: entries.map((a) => {
       verifyOwner(c, a);
       if (a.data.from !== visitor && a.data.to !== visitor)

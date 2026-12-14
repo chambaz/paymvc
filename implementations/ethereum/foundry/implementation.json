@@ -16,7 +16,7 @@
   "deployment": "deployments/sepolia.json",
   "funding": "Select a network, create one wallet, manually fund its displayed native-token budget, then Start demo. ETH on Sepolia, Base Sepolia, and Robinhood Testnet; MON on Monad Testnet. See README.md.",
   "history": "Paginated on-chain PayMVC records; standard token transfers are not indexed.",
-  "confirmation": "One successful receipt at the network's confirmation tag (Monad: safe; others: latest) and verified application state at its block. Replacement is inferred only from a nonce used at a finalized block. No irreversible-finality claim.",
+  "confirmation": "One successful receipt at the network's confirmation tag (Monad: safe; others: latest) and verified application state at its block. Replacement requires a conflicting finalized transaction and no matching effect. No irreversible-finality claim.",
   "hostedUrl": "https://ethereum.paymvc.com",
   "toolchains": {
     "node": "24.21.0",
@@ -50,11 +50,18 @@
       "C10": ["testInsufficientTransferRollsBackEverything"],
       "C11": ["testOnlyTheCallerCanBeDebited"],
       "C12": ["testCanonicalValidationErrors", "testSendValidatesBeforePaying"],
-      "C13": ["testCanonicalValidationErrors", "testSendValidatesBeforePaying"],
+      "C13": [
+        "testCanonicalValidationErrors",
+        "testSendValidatesBeforePaying",
+        "testFundedUnregisteredSenderCannotPay"
+      ],
       "C14": ["testReplayAndDistinctOperations"],
       "C15": ["testReplayAndDistinctOperations"],
       "C16": ["testCanonicalValidationErrors"],
-      "C17": ["testInsufficientApprovalStaysPending"],
+      "C17": [
+        "testInsufficientApprovalStaysPending",
+        "testDeclineNeedsNoCreditsOrPermit"
+      ],
       "C18": [
         "testApprovalAuthorizationAndAtomicity",
         "testDeclineNeedsNoCreditsOrPermit"
@@ -76,6 +83,7 @@
       "C27": ["testActivityCursorIsStable"],
       "C28": ["testActivityCursorIsStable"],
       "C29": [
+        "testApprovalKeepsOriginalPositionForBothAccounts",
         "testActivityCursorIsStable",
         "testApprovalAuthorizationAndAtomicity"
       ]

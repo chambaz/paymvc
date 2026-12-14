@@ -100,7 +100,9 @@ The displayed funding requirement is 5 XLM: 1 XLM for the account's minimum bala
 
 `src/chain/transactions.ts` simulates each contract call before signing to obtain resources, fees, and restoration requirements. A failed simulation is reported by its contract error name, and nothing is signed. A transaction that fails on chain is reported from its diagnostic events when the RPC returns them: a contract error by name, and a write outside the footprint as a concurrent change. The inclusion fee is the network's recent 90th percentile (`getFeeStats`), from 0.001 to 0.01 XLM, so a transaction lands under surge pricing instead of expiring. The client saves the envelope, hash, and preparation ledger before broadcast. Confirmation requires RPC `SUCCESS` in a closed ledger, followed by an application-state check. Stellar uses consensus finality rather than an EVM-style confirmation depth; this threshold still depends on the connected RPC and network.
 
-Signed envelopes have a 180-second lifetime based on ledger time. A missing transaction proves expiry only when the latest closed ledger is past its deadline and either the RPC's oldest retained ledger covers its preparation ledger, or a state read after that ledger shows that the operation did not happen (`entry(from, operation)` or `registered`). The contract rejects a reused operation ID, so a later read cannot miss an earlier landing. If neither check succeeds, retain the evidence and report uncertainty. Retry checks the same hash and can rebroadcast the same bytes. Proven expiry or failure requires explicit retry; the application operation ID stays unchanged. Before a new submission, the client looks up `entry(from, operation)`: an existing entry with the expected state proves that an earlier transaction landed, and the contract rejects a second entry with `OperationUsed`. That proof also confirms a saved transaction that RPC history no longer covers (about seven days by default), so an old unknown outcome resolves without a hash lookup. Setup does the same with `registered`.
+Signed envelopes expire after 180 seconds of ledger time. For a missing transaction, the client checks that the latest closed ledger is past the deadline. If the RPC retains history back to the preparation ledger, the missing hash proves expiry. Otherwise, the client checks `entry(from, operation)` or `registered` at or after the ledger that established expiry. An older simulation or an unavailable read leaves the outcome unknown. The client keeps the signed bytes. An external token transfer has no PayMVC entry, so missing history alone cannot release it.
+
+Before submission, the client checks for the expected effect. A matching entry or registration can confirm a saved transaction even after the RPC drops its history. If the opposite request response won, the client reports the terminal state and releases the losing action. While the envelope is valid, recovery checks the same hash and can rebroadcast the same bytes. After proven expiry or failure, an explicit retry can sign again with the same application operation ID.
 
 The browser verifies the network passphrase, both WASM hashes, the token address, and its zero decimals once per page load, before the first operation. It reads the XLM balance from the RPC (`getLedgerEntries`), so the browser makes no Horizon calls. The deploy script uses the RPC too. The live and evidence scripts read account history from Horizon, which keeps it longer than the RPC.
 
@@ -120,22 +122,31 @@ stellar contract deploy --wasm-hash <paymvc hash> --salt <salt> -- --token_wasm 
 
 ```bash
 npm run contracts:build
-npm run deploy             # Testnet
+npm run deploy             # verify the recorded Testnet deployment
+npm run deploy -- --replace # deliberately replace it with a new app and token
 LOCAL=1 npm run deploy     # a running local network; `npm run local` runs it for you
 npm run test:live
 npm run test:live:browser
 ```
 
-The script:
+The script checks the network passphrase first. On Testnet, if `public/deployment.json` exists, the default command verifies the recorded contracts and compares both local WASM hashes. This needs no private key or salt. A failed check stops the command before funding or upload. Use `--replace` only to start a new directory, token and wallet namespace, including after a Testnet reset.
+
+For an initial deployment or explicit replacement, the script:
 
 1. Creates the `deployer` CLI identity if it is missing and funds it with Friendbot when it has less than 100 XLM.
 2. Uploads both WASM files and checks that each returned hash equals the SHA-256 of the local file.
 3. Computes the contract ID from the deployer and a saved salt (`stellar contract id wasm`). It deploys only if that contract does not exist yet.
 4. Verifies the network, code hashes, token address, and zero decimals, then writes the record.
 
-A re-run is safe: an upload of existing code is a no-op, and the fixed salt makes a confirmed deployment visible instead of creating a second one. The CLI configuration (deployer key and salts) is in `.local/cli-<network>/`. Keep this directory private. New contract code gets a new salt and a fresh deployment. To redeploy the same code, delete its `.salt` file. `RPC_URL` can select another Testnet RPC for the deploy script. It never goes in the deployment record, which always has the public Testnet URL.
+Keep the deployer key and salts in `.local/cli-<network>/` private. If a replacement is interrupted before the record changes, repeat it with the same files. The salt depends on the previous contract ID and both WASM hashes. The script checks the resulting contract ID before deployment. After the record changes, another `--replace` starts another deployment. `RPC_URL` selects a private Testnet endpoint for the script only. The record uses the public endpoint. Local deployments always use loopback.
 
-`npm run test:live` stores the private A/B sessions under `.local/live-v2-<network>-<contract>-<run>/`. Set `LIVE_RUN` to a new name for fresh identities. Friendbot funds users A and B in both live commands; the deployer does not fund them. Testnet resets invalidate deployments and sessions; redeploy and reset the browser after a network reset.
+If an instance is archived after inactivity, the browser cannot verify its code hash. Restore the original instance with a funded maintainer account. Use the affected `contract` or `token` address from `public/deployment.json`. For archived code, use `--wasm-hash` with the corresponding `codeHash` or `tokenHash`. Then run `npm run deploy` to verify the original deployment.
+
+```bash
+stellar --config-dir .local/cli-testnet contract restore --network testnet --source-account deployer --contract-id <address>
+```
+
+Friendbot funds users A and B in both live commands; the deployer does not fund them. Testnet resets invalidate deployments and sessions; redeploy and reset the browser after a network reset.
 
 ## 7. Verification
 
