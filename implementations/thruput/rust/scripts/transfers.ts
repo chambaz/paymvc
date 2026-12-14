@@ -11,6 +11,7 @@ import { ERC20 } from "../src/chain/generated/credits";
 import { verifyDeployment } from "../src/chain/payments";
 import { newSession, type Session } from "../src/chain/session";
 import { transact } from "../src/chain/transactions";
+import { deployerSeed } from "./cli";
 
 /** Native-token base units for each user: 20 native tokens, twice the app's 10-token budget. */
 const USER_FUNDING = 200_000_000n;
@@ -31,14 +32,7 @@ export function funderSession(
   path: string,
 ): Session {
   if (existsSync(path)) return JSON.parse(readFileSync(path, "utf8"));
-  // The first 32 bytes of the CLI keypair are the Ed25519 seed.
-  const { keypair_hex } = JSON.parse(
-    readFileSync(
-      `.local/${network}-cli/thruput/keys/${network}-deployer.json`,
-      "utf8",
-    ),
-  );
-  const s = { ...newSession(c), key: `0x${keypair_hex.slice(0, 64)}` };
+  const s = { ...newSession(c), key: deployerSeed(network) };
   save(path, s);
   return s;
 }
@@ -65,7 +59,6 @@ export async function fund(
         { receiver: addressFromBase58(address), amount: USER_FUNDING },
       ),
     ],
-    async () => false, // Never replace a funding transfer.
   );
   return funder.journal[label]!.hash;
 }
@@ -79,21 +72,12 @@ export async function transferCredits(
   persist: () => void,
 ) {
   const label = `external:${amount}`;
-  await transact(
-    c,
-    s,
-    persist,
-    () => {},
-    label,
-    await verifyDeployment(c),
-    [
-      ERC20.v0_1.transfer.invocation(
-        addressFromBase58(c.credits),
-        gasAmount(1_000_000n),
-        { receiver: addressFromBase58(to), amount },
-      ),
-    ],
-    async () => false, // Never replace the transfer.
-  );
+  await transact(c, s, persist, () => {}, label, await verifyDeployment(c), [
+    ERC20.v0_1.transfer.invocation(
+      addressFromBase58(c.credits),
+      gasAmount(1_000_000n),
+      { receiver: addressFromBase58(to), amount },
+    ),
+  ]);
   return s.journal[label]!.hash;
 }

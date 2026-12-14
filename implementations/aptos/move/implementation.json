@@ -55,6 +55,7 @@
       "C12": ["self_payment"],
       "C13": [
         "unregistered_sender",
+        "funded_unregistered_sender",
         "unregistered_recipient",
         "request_to_unregistered_payer"
       ],

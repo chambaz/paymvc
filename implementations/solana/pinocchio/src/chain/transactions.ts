@@ -80,8 +80,8 @@ export class ResultPending extends Error {
 }
 
 /**
- * Persist signed bytes before broadcast. Only finalized expiry permits a new signature.
- * Returns the slot where the transaction confirmed, so that reads can wait for that state.
+ * Persist signed bytes before broadcast. Return a lower bound for the effect read:
+ * the confirmation slot, or the finalized bank where expiry was checked.
  */
 export async function transact(
   c: Deployment,
@@ -95,6 +95,10 @@ export async function transact(
    * after it, so a lagging node cannot fail a transaction built from newer state.
    */
   readSlot?: () => bigint | undefined,
+  // Only a durable effect can distinguish pruned history from a dropped transaction.
+  effect?: (
+    minContextSlot: bigint,
+  ) => Promise<"present" | "absent" | "conflict">,
 ) {
   const client = rpc(c);
   let record = s.journal[label];
@@ -102,8 +106,11 @@ export async function transact(
     progress("Preparing transaction");
     const signer = await signerFor(s);
     const ixs = await instructions();
-    const { value: lifetime } = await client
-      .getLatestBlockhash({ commitment: "confirmed" })
+    const { context: blockhashContext, value: lifetime } = await client
+      .getLatestBlockhash({
+        commitment: "confirmed",
+        minContextSlot: readSlot?.(),
+      })
       .send();
     const draft = pipe(
       createTransactionMessage({ version: 0 }),
@@ -130,7 +137,7 @@ export async function transact(
           encoding: "base64",
           sigVerify: false,
           commitment: "confirmed",
-          minContextSlot: readSlot?.(),
+          minContextSlot: blockhashContext.slot,
         },
       )
       .send();
@@ -197,32 +204,39 @@ export async function transact(
     // `undefined` means the read failed; `null` means no transaction was found.
     const landed = settle(await lookup().catch(() => undefined));
     if (landed !== undefined) return landed;
-    const height = await client
-      .getBlockHeight({ commitment: "finalized" })
+    // Both numbers must describe the same bank, even behind a load balancer.
+    const bank = await client
+      .getEpochInfo({ commitment: "finalized" })
       .send()
       .catch(() => undefined);
-    if (height !== undefined && height > BigInt(record.lastValidBlockHeight)) {
-      // Recheck after observing finalized expiry. A confirmed record is never discarded.
-      // Public RPCs balance load across nodes, so a "not found" proves absence only
-      // from a node that has reached the finalized slot read here.
-      const finalized = await client
-        .getSlot({ commitment: "finalized" })
-        .send()
-        .catch(() => undefined);
+    if (bank && bank.blockHeight > BigInt(record.lastValidBlockHeight)) {
       const final = await lookupAt().catch(() => undefined);
       const found = settle(final?.value[0]);
       if (found !== undefined) return found;
       if (
-        finalized !== undefined &&
         final?.value[0] === null &&
-        final.context.slot >= finalized &&
-        !record.confirmed
+        final.context.slot >= bank.absoluteSlot &&
+        effect
       ) {
-        delete s.journal[label];
-        persist();
-        throw new ExpiredTransaction();
+        const result = await effect(bank.absoluteSlot).catch(() => undefined);
+        if (result === "present") return bank.absoluteSlot;
+        if (
+          (result === "absent" || result === "conflict") &&
+          !record.confirmed
+        ) {
+          delete s.journal[label];
+          if (result === "conflict") {
+            if (s.intent?.operation === label) s.intent = null;
+            persist();
+            throw new Error(
+              "The other response already resolved this request. Refresh to see its final state.",
+            );
+          }
+          persist();
+          throw new ExpiredTransaction();
+        }
       }
-    } else if (height !== undefined && Date.now() - sentAt >= 5_000) {
+    } else if (bank && Date.now() - sentAt >= 5_000) {
       sentAt = Date.now();
       try {
         // Skip preflight so the saved bytes can land even if they will fail.
