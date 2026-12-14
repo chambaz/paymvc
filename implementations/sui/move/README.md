@@ -2,11 +2,13 @@
 
 PayMVC on Sui Testnet uses native zero-decimal `Coin<CREDITS>` assets and one disposable wallet per user.
 
+Follow a payment from the [shared app](../../../frontend/src/app.tsx) through [the session hook](../../../frontend/src/hooks/use-demo.ts) to [payment construction and verification](src/chain/payments.ts) and [signing and confirmation](src/chain/transactions.ts).
+
 ## 1. Run
 
 Use Sui CLI 1.83.1 and Node 24.21.0. Install that CLI version with `suiup install sui@testnet-1.83.1` and verify it with `sui --version` before building.
 
-Run these commands from this directory, including when you copy it outside the repository:
+Run these commands from this directory:
 
 ```sh
 npm --prefix ../../.. ci
@@ -142,7 +144,7 @@ Run live tests from a clean working tree, so that `revision` is the tested commi
 
 Private user keys stay in `.local/`. Evidence contains no keys or signed transactions. Browser traces, video, and screenshots are disabled for wallet tests to keep keys out of diagnostic artifacts.
 
-`npm run test:conformance` checks the deployment records, evidence, and the committed evidence with the repository, so it runs only inside the repository. The local unit and browser suites do not need the repository.
+`npm run test:conformance` checks deployment records, contract test coverage and evidence. The local unit and browser suites do not need the repository.
 
 ## 8. References
 

@@ -1,6 +1,8 @@
 # Stellar / Soroban
 
-Standalone single-wallet PayMVC browser and contracts for Stellar Testnet. This folder can be copied and run without another implementation.
+PayMVC on Stellar Testnet uses one disposable wallet per browser session.
+
+Follow a payment from the [shared app](../../../frontend/src/app.tsx) through [the session hook](../../../frontend/src/hooks/use-demo.ts) to [payment construction and verification](src/chain/payments.ts) and [signing and confirmation](src/chain/transactions.ts).
 
 ## 1. Run
 
@@ -161,7 +163,7 @@ LOCAL=1 npm run test:live:browser    # starts its own local network
 
 Rust contract tests are in `contracts/paymvc/src/tests.rs` and `contracts/credits/src/tests.rs`, and run without Docker. `docs/testing.md` at the repository root lists the contract cases. `contractTests` in `implementation.json` maps each case to the tests that cover it. It lists the tests of Stellar-only behavior as native: authorization trees, state archival, instance and persistent storage, and the SEP-41 credits token. The tests do not check events, because the app reads state, not events. `npm test` builds both WASM files first, because the app tests deploy the credits WASM through the real constructor. `rust-toolchain.toml` pins Rust 1.96.0, so local and CI builds produce the same WASM and the same code hashes. Unit tests are in `tests/unit/`.
 
-Browser tests start their own local network through the launcher (see [Local network](#local-network)) and stop it at the end, so they need Docker and free ports 8000 and 5182. Run browser suites sequentially. Traces and video are disabled to keep local signing data out of artifacts. `npm run test:conformance` checks the deployment records, evidence, and the committed evidence with the repository, so it runs only inside the repository.
+Browser tests start their own local network through the launcher (see [Local network](#local-network)) and stop it at the end, so they need Docker and free ports 8000 and 5182. Run browser suites sequentially. Traces and video are disabled to keep local signing data out of artifacts. `npm run test:conformance` checks deployment records, contract test coverage and evidence.
 
 ### Evidence
 

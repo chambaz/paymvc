@@ -1,6 +1,8 @@
 # Ethereum / EVM / Foundry
 
-A standalone payments demo with Solidity, React, TypeScript, and Viem. Ethereum, Base, Monad, and Robinhood share this implementation. Each user controls one disposable wallet. Addresses are the only identity. Credits use a zero-decimal OpenZeppelin ERC-20; fees use the selected network's native token.
+A payments demo with Solidity, React, TypeScript, and Viem. Ethereum, Base, Monad, and Robinhood share this implementation. Each user controls one disposable wallet. Addresses are the only identity. Credits use a zero-decimal OpenZeppelin ERC-20; fees use the selected network's native token.
+
+Follow a payment from the [shared app](../../../frontend/src/app.tsx) through [the session hook](../../../frontend/src/hooks/use-demo.ts) to [payment construction and verification](src/chain/payments.ts) and [signing and confirmation](src/chain/transactions.ts).
 
 ## 1. Run
 
@@ -165,9 +167,9 @@ The contract tests in `test/PayMVC.t.sol` cover the contract cases that [docs/te
 
 The contract tests declare the few Foundry cheatcodes that they use in a small `Vm` interface instead of importing `forge-std`. Foundry distributes `forge-std` as a git submodule or a Soldeer package, and no official npm package exists. This implementation keeps every dependency in the npm registry, without git dependencies.
 
-Visual baselines live only in this implementation, because the view is byte-identical in every implementation (`conformance/verify.mjs` enforces this). `tests/visual/` screenshots the UI fixture in light and dark mode and needs no local chain. `npm run test:visual` compares and `npm run test:visual:update` regenerates the baselines. Both run in the Playwright Docker image, so Docker is required.
+`../../../frontend/tests/visual/` screenshots the UI fixture in light and dark mode and needs no local chain. `npm run test:visual` compares and `npm run test:visual:update` regenerates the baselines. Both run in the Playwright Docker image, so Docker is required.
 
-`npm run test:conformance` checks the deployment records, evidence, and the committed evidence with the repository, so it runs only inside the repository. The other commands run independently after you copy this folder out of the repository.
+`npm run test:conformance` checks deployment records, contract test coverage and evidence.
 
 ### The networks
 
