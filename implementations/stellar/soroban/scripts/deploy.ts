@@ -10,7 +10,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { createHash, randomBytes } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { Contract, Networks } from "@stellar/stellar-sdk";
 import { parseDeployment, server, type Deployment } from "../src/chain/config";
 import {
@@ -28,7 +28,7 @@ const publicRpcUrl = local
 const c: Deployment = {
   network: local ? "localnet" : "testnet",
   passphrase: local ? Networks.STANDALONE : Networks.TESTNET,
-  rpcUrl: process.env.RPC_URL ?? publicRpcUrl,
+  rpcUrl: local ? publicRpcUrl : (process.env.RPC_URL ?? publicRpcUrl),
   horizonUrl: local
     ? "http://127.0.0.1:8000"
     : "https://horizon-testnet.stellar.org",
@@ -42,14 +42,13 @@ const c: Deployment = {
 };
 // Private CLI configuration: the deployer key and the deployment salts.
 const directory = `.local/cli-${c.network}`;
-await mkdir(directory, { recursive: true, mode: 0o700 });
 
 // The CLI reads the network from the environment, never from arguments, which other
 // local users can read. RPC_URL can hold a provider key.
 const stellar = (...args: string[]) =>
   execFileSync("stellar", ["--config-dir", directory, ...args], {
     encoding: "utf8",
-    stdio: ["ignore", "pipe", "inherit"],
+    stdio: ["ignore", "pipe", "pipe"],
     env: {
       ...process.env,
       STELLAR_RPC_URL: c.rpcUrl,
@@ -58,88 +57,128 @@ const stellar = (...args: string[]) =>
   }).trim();
 const source = ["--source-account", "deployer"];
 
-if ((await server(c).getNetwork()).passphrase !== c.passphrase)
-  throw new Error("Wrong deployment network.");
+async function deploy() {
+  const output = local ? "public/local.json" : "public/deployment.json";
+  const replace = process.argv.includes("--replace");
+  const app = "target/wasm32v1-none/release/paymvc.wasm";
+  const token = "target/wasm32v1-none/release/demo_credits.wasm";
+  const digest = async (path: string) =>
+    createHash("sha256")
+      .update(await readFile(path))
+      .digest("hex");
+  c.codeHash = await digest(app);
+  c.tokenHash = await digest(token);
+  if ((await server(c).getNetwork()).passphrase !== c.passphrase)
+    throw new Error("Wrong deployment network.");
 
-// 1. The deployer account. Friendbot funds it on test networks.
-if (!existsSync(`${directory}/identity/deployer.toml`))
-  stellar("keys", "generate", "deployer");
-const deployer = stellar("keys", "address", "deployer");
-console.log(`Deployer: ${deployer}`);
-const required = 100n * 10_000_000n; // 100 XLM covers both uploads and the deploy.
-// The RPC reads the account entry directly, as the app does.
-const balance = async () => (await fundingBudget(c, deployer)).balance;
-if ((await balance()) < required) {
-  try {
-    stellar("keys", "fund", "deployer");
-  } catch {
-    throw new Error(
-      `Fund ${deployer} with at least 100 XLM through ${c.faucetUrl}, then retry.`,
+  // A checkout with no private CLI state must still recognize the public app.
+  let previous = "initial";
+  if (!local && existsSync(output)) {
+    const saved = parseDeployment(JSON.parse(await readFile(output, "utf8")));
+    if (saved.network !== c.network)
+      throw new Error("Wrong deployment record.");
+    previous = saved.contract;
+    if (!replace) {
+      await verifyDeployment({ ...saved, rpcUrl: c.rpcUrl });
+      if (saved.codeHash !== c.codeHash || saved.tokenHash !== c.tokenHash) {
+        console.error(
+          "Local WASM differs from the verified deployment. Use --replace to deploy new contracts.",
+        );
+        process.exitCode = 1;
+        return;
+      }
+      console.log(`Verified existing deployment: ${saved.contract}`);
+      return;
+    }
+  }
+  await mkdir(directory, { recursive: true, mode: 0o700 });
+  // 1. The deployer account. Friendbot funds it on test networks.
+  if (!existsSync(`${directory}/identity/deployer.toml`))
+    stellar("keys", "generate", "deployer");
+  const deployer = stellar("keys", "address", "deployer");
+  console.log(`Deployer: ${deployer}`);
+  const required = 100n * 10_000_000n; // 100 XLM covers both uploads and the deploy.
+  // The RPC reads the account entry directly, as the app does.
+  const balance = async () => (await fundingBudget(c, deployer)).balance;
+  if ((await balance()) < required) {
+    try {
+      stellar("keys", "fund", "deployer");
+    } catch {
+      throw new Error(
+        `Fund ${deployer} with at least 100 XLM through ${c.faucetUrl}, then retry.`,
+      );
+    }
+    // The RPC shows the funding once the ledger with Friendbot's payment closes.
+    const deadline = Date.now() + 30_000;
+    while ((await balance()) < required) {
+      if (Date.now() > deadline)
+        throw new Error(`Fund ${deployer} with at least 100 XLM, then retry.`);
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    }
+  }
+
+  // 2. Upload both contracts' code. Each upload returns the code hash.
+  const upload = (path: string, expected: string) => {
+    const hash = stellar(
+      "contract",
+      "upload",
+      "--wasm",
+      path,
+      "--optimize=false",
+      ...source,
     );
+    if (hash !== expected)
+      throw new Error(`Uploaded code hash differs: ${path}`);
+  };
+  upload(token, c.tokenHash);
+  upload(app, c.codeHash);
+
+  // 3. A replacement retry uses the same salt until the public record changes.
+  const saltPath = `${directory}/${c.codeHash}-${c.tokenHash}${previous === "initial" ? "" : `-${previous}`}.salt`;
+  if (!existsSync(saltPath))
+    await writeFile(saltPath, randomBytes(32).toString("hex"), {
+      mode: 0o600,
+      flag: "wx",
+    });
+  const salt = await readFile(saltPath, "utf8");
+  c.contract = stellar("contract", "id", "wasm", "--salt", salt, ...source);
+  const existing = await server(c).getLedgerEntries(
+    new Contract(c.contract).getFootprint(),
+  );
+  if (!existing.entries.length) {
+    const deployed = stellar(
+      "contract",
+      "deploy",
+      "--wasm-hash",
+      c.codeHash,
+      "--salt",
+      salt,
+      ...source,
+      "--",
+      "--token_wasm",
+      c.tokenHash,
+    );
+    if (deployed !== c.contract) throw new Error("Unexpected contract ID.");
   }
-  // The RPC shows the funding once the ledger with Friendbot's payment closes.
-  const deadline = Date.now() + 30_000;
-  while ((await balance()) < required) {
-    if (Date.now() > deadline)
-      throw new Error(`Fund ${deployer} with at least 100 XLM, then retry.`);
-    await new Promise((resolve) => setTimeout(resolve, 1000));
-  }
+
+  // 4. Verify network, code hashes, token address, and zero decimals, then publish.
+  c.token = await readApp<string>(c, deployer, "token");
+  await verifyDeployment(c);
+  await writeFile(
+    `${output}.tmp`,
+    JSON.stringify(parseDeployment({ ...c, rpcUrl: publicRpcUrl }), null, 2) +
+      "\n",
+  );
+  await rename(`${output}.tmp`, output);
+  console.log(`Deployment verified and saved to ${output}: ${c.contract}`);
 }
 
-// 2. Upload both contracts' code. Each upload returns the code hash.
-const upload = async (path: string) => {
-  const expected = createHash("sha256")
-    .update(await readFile(path))
-    .digest("hex");
-  const hash = stellar(
-    "contract",
-    "upload",
-    "--wasm",
-    path,
-    "--optimize=false",
-    ...source,
+await deploy().catch((error) => {
+  // Provider errors and CLI diagnostics can include the private RPC URL.
+  console.error(
+    !local && process.env.RPC_URL
+      ? "Stellar deployment failed. Check the private RPC and deployment record."
+      : error.message,
   );
-  if (hash !== expected) throw new Error(`Uploaded code hash differs: ${path}`);
-  return hash;
-};
-c.tokenHash = await upload("target/wasm32v1-none/release/demo_credits.wasm");
-c.codeHash = await upload("target/wasm32v1-none/release/paymvc.wasm");
-
-// 3. Deploy the app. One salt per code version; delete its file for a fresh deployment.
-const saltPath = `${directory}/${c.codeHash}-${c.tokenHash}.salt`;
-const salt = await readFile(saltPath, "utf8").catch(async () => {
-  const value = randomBytes(32).toString("hex");
-  await writeFile(saltPath, value, { mode: 0o600 });
-  return value;
+  process.exitCode = 1;
 });
-c.contract = stellar("contract", "id", "wasm", "--salt", salt, ...source);
-const existing = await server(c).getLedgerEntries(
-  new Contract(c.contract).getFootprint(),
-);
-if (!existing.entries.length) {
-  const deployed = stellar(
-    "contract",
-    "deploy",
-    "--wasm-hash",
-    c.codeHash,
-    "--salt",
-    salt,
-    ...source,
-    "--",
-    "--token_wasm",
-    c.tokenHash,
-  );
-  if (deployed !== c.contract)
-    throw new Error(`Unexpected contract ID: ${deployed}`);
-}
-
-// 4. Verify network, code hashes, token address, and zero decimals, then publish.
-c.token = await readApp<string>(c, deployer, "token");
-await verifyDeployment(c);
-const output = local ? "public/local.json" : "public/deployment.json";
-await writeFile(
-  output,
-  JSON.stringify(parseDeployment({ ...c, rpcUrl: publicRpcUrl }), null, 2) +
-    "\n",
-);
-console.log(`Deployment verified and saved to ${output}: ${c.contract}`);

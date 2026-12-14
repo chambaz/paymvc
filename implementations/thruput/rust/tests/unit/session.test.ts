@@ -1,4 +1,10 @@
 import { describe, it, expect } from "vitest";
+import {
+  addressFromBase58,
+  addressToStrkey,
+  publicKeyToStrkey,
+} from "@thruputchain/client";
+import { recipientAddress } from "../../src/chain/browser";
 import { deploymentKey, normalizeAddress } from "../../src/chain/config";
 import {
   newSession,
@@ -67,5 +73,11 @@ describe("disposable sessions", () => {
     expect(normalizeAddress(config.address)).toBe(config.address);
     for (const value of ["", "0x1234", "111", "abc…xyz"])
       expect(() => normalizeAddress(value)).toThrow();
+  });
+  it("normalizes a Z address before self checks and rejects signer keys", () => {
+    const bytes = addressFromBase58(config.address);
+    expect(recipientAddress(addressToStrkey(bytes))).toBe(config.address);
+    expect(recipientAddress(config.address)).toBe(config.address);
+    expect(() => recipientAddress(publicKeyToStrkey(bytes))).toThrow();
   });
 });

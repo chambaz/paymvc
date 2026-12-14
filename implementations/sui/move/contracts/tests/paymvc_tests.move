@@ -93,6 +93,7 @@ fun canonical_scenario_and_external_transfer() {
     assert!(balance(&mut s, A) == 73 && balance(&mut s, B) == 127);
     request(&mut s, B, A, 2, 5);
     decline(&mut s, A, B, 2);
+    assert!(balance(&mut s, A) == 73 && balance(&mut s, B) == 127);
     request(&mut s, A, B, 2, 9);
     approve(&mut s, B, A, 2, 9);
     assert!(balance(&mut s, A) == 82 && balance(&mut s, B) == 118);
@@ -117,6 +118,24 @@ fun canonical_scenario_and_external_transfer() {
         new_entry(A, B, op(1), 7, false, PAID),
     ]);
     assert!(app.activity(B, 4, 50) == app.activity(A, 4, 50));
+    scenario::return_shared(app);
+    s.end();
+}
+
+#[test]
+fun approval_keeps_the_request_in_place() {
+    let mut s = setup();
+    request(&mut s, B, A, 1, 20);
+    send(&mut s, A, B, 2, 7);
+    approve(&mut s, A, B, 1, 20);
+    assert!(balance(&mut s, A) == 73 && balance(&mut s, B) == 127);
+    let app = s.take_shared<App<CREDITS>>();
+    let expected = vector[
+        new_entry(A, B, op(2), 7, false, PAID),
+        new_entry(B, A, op(1), 20, true, PAID),
+    ];
+    assert!(app.activity_count(A) == 2 && app.activity_count(B) == 2);
+    assert!(app.activity(A, 2, 50) == expected && app.activity(B, 2, 50) == expected);
     scenario::return_shared(app);
     s.end();
 }
@@ -162,12 +181,15 @@ fun activity_cursor_is_stable_when_a_record_lands_between_pages() {
 #[test]
 fun request_reserves_no_funds_and_decline_needs_no_coins() {
     let mut s = setup();
-    // A gives all its credits to an unregistered account.
+    request(&mut s, B, A, 1, 1_000_000);
+    // A can spend its full balance while the request is pending.
     s.next_tx(A);
     let coins = pay(&mut s, 100);
     coin::send_funds(coins, C);
     assert!(balance(&mut s, A) == 0 && balance(&mut s, C) == 100);
-    request(&mut s, B, A, 1, 1_000_000);
+    let app = s.take_shared<App<CREDITS>>();
+    assert!(app.entry(B, op(1)) == option::some(new_entry(B, A, op(1), 1_000_000, true, PENDING)));
+    scenario::return_shared(app);
     decline(&mut s, A, B, 1);
     assert!(balance(&mut s, A) == 0 && balance(&mut s, B) == 100);
     s.next_tx(A);

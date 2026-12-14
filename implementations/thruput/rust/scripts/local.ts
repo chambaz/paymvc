@@ -15,7 +15,7 @@ import { rmSync } from "node:fs";
 import { connect } from "node:net";
 import { createInterface } from "node:readline";
 import { toBase58 } from "@thruputchain/client";
-import { cliConfig, ensureKey, LOCAL_RPC_URL } from "./cli";
+import { CliError, cliConfig, ensureKey, LOCAL_RPC_URL, thruput } from "./cli";
 
 /** Native tokens for the deployer: both deployments and the browser-test users. */
 const DEPLOYER_TOKENS = "1000";
@@ -23,6 +23,7 @@ const { env, keyName } = cliConfig("local");
 const port = process.env.PAYMVC_DEV_PORT ?? "5190";
 /** The node's state. Each start removes it, so every run makes a new chain. */
 const dataDir = ".local/local-node";
+const networkHash = toBase58(crypto.getRandomValues(new Uint8Array(32)));
 
 const children: ChildProcess[] = [];
 /** Each child leads its own process group, so stopping it also stops its workers. */
@@ -62,7 +63,11 @@ function listening(port: number) {
 function runStep(command: string, args: string[], failure: string) {
   const result = spawnSync(command, args, {
     stdio: "inherit",
-    env: { ...process.env, PAYMVC_DEV_PORT: port },
+    env: {
+      ...process.env,
+      PAYMVC_DEV_PORT: port,
+      LOCAL_NETWORK_HASH: networkHash,
+    },
   });
   if (result.status !== 0) throw new Error(failure);
 }
@@ -91,7 +96,7 @@ try {
       "--initial-account-tokens",
       DEPLOYER_TOKENS,
       "--init-network-hash",
-      toBase58(crypto.getRandomValues(new Uint8Array(32))),
+      networkHash,
       // Produce blocks on a timer, as a hosted network does. The default
       // instant driver makes a block only after a transaction, so a read
       // at a confirmed receipt's height can wait for the next transaction.
@@ -128,6 +133,33 @@ try {
     });
   });
   node.on("exit", stop);
+
+  // Keep the local faucet CLI profile pinned to this run's genesis.
+  try {
+    thruput(["config", "rm", "local", "--global", "--yes"], env);
+  } catch (error) {
+    if (!(
+      error instanceof CliError && error.code === "profile_not_found_in_scope"
+    ))
+      throw error;
+  }
+  thruput(
+    [
+      "config",
+      "new",
+      "local",
+      "--network",
+      "local",
+      "--rpc-url",
+      LOCAL_RPC_URL,
+      "--network-hash",
+      networkHash,
+      "--default-key",
+      keyName,
+      "--global",
+    ],
+    env,
+  );
 
   runStep(
     process.execPath,

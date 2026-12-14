@@ -12,10 +12,11 @@ import { deserializeSignedTransaction } from "@thruputchain/client/transaction";
 import { networkHash } from "@thruputchain/protocol";
 import type { Client } from "../../src/chain/config";
 import { PayMVC } from "../../src/chain/generated/paymvc";
-import { recheckOnce } from "../../src/chain/recovery";
+import { recheckOnce } from "../../../../../frontend/src/lib/recovery";
 import { newSession, type Session } from "../../src/chain/session";
 import {
   transact,
+  resendable,
   UnknownOutcome,
   ResultPending,
   RevertedTransaction,
@@ -47,7 +48,7 @@ const call = PayMVC.v0_1.register.invocation(
 const persist = () => {
   durable = JSON.stringify(session);
 };
-const absent = vi.fn();
+const effect = vi.fn();
 const run = (save = persist) =>
   transact(
     config,
@@ -57,7 +58,7 @@ const run = (save = persist) =>
     "registration",
     client as unknown as Client,
     [call],
-    absent,
+    effect,
   );
 const receipt = (result: "return" | "abort") => ({
   blockHeight: 110n,
@@ -98,7 +99,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   session = newSession(config);
   durable = "";
-  absent.mockResolvedValue(false);
+  effect.mockResolvedValue("matched");
   client.getChainTip.mockResolvedValue({ blockHeight: 100n });
   client.getTransactionReceipt.mockResolvedValue(null);
   client.getTransactionStatus.mockResolvedValue({ status: "unknown" });
@@ -132,6 +133,20 @@ it("does not broadcast when durable storage fails", async () => {
   expect(client.sendTransaction).not.toHaveBeenCalled();
 });
 
+it("waits for a matching effect even after a successful receipt", async () => {
+  client.waitForTransactionReceipt.mockResolvedValue(receipt("return"));
+  effect.mockResolvedValueOnce("unknown");
+  await expect(run()).rejects.toBeInstanceOf(ResultPending);
+  expect(JSON.parse(durable).journal.registration).toMatchObject({
+    blockHeight: "110",
+    confirmed: false,
+  });
+  client.getTransactionReceipt.mockResolvedValue(receipt("return"));
+  await run();
+  expect(saved()?.confirmed).toBe(true);
+  expect(client.sendTransaction).toHaveBeenCalledOnce();
+});
+
 it("deletes a failed transaction so only an explicit retry signs a new one", async () => {
   client.waitForTransactionReceipt.mockResolvedValue(receipt("abort"));
   await expect(run()).rejects.toBeInstanceOf(RevertedTransaction);
@@ -160,9 +175,9 @@ it("never signs again during the automatic recheck after a definitive failure", 
 it("requires an after-expiry absence proof before a new attempt", async () => {
   await expect(run()).rejects.toBeInstanceOf(UnknownOutcome);
   client.getChainTip.mockResolvedValue({ blockHeight: 400n });
-  absent.mockResolvedValue(true);
+  effect.mockResolvedValue("absent");
   await expect(run()).rejects.toBeInstanceOf(ExpiredTransaction);
-  expect(absent).toHaveBeenCalledWith(400n);
+  expect(effect).toHaveBeenCalledWith(400n);
   expect(saved()).toBeUndefined();
   expect(client.sendTransaction).toHaveBeenCalledOnce();
 });
@@ -172,7 +187,7 @@ it("confirms an expired transaction whose effect exists", async () => {
   client.getChainTip.mockResolvedValue({ blockHeight: 400n });
   // The node has no receipt, but state after expiry shows the effect.
   await run();
-  expect(absent).toHaveBeenCalledWith(400n);
+  expect(effect).toHaveBeenCalledWith(400n);
   expect(saved()!.confirmed).toBe(true);
   expect(session.stateHeight).toBe("400");
   expect(client.sendTransaction).toHaveBeenCalledOnce();
@@ -218,19 +233,58 @@ it("settles an expired commitment from state when its receipt is missing", async
   });
   const tip = expiry() + 1n;
   client.getChainTip.mockResolvedValue({ blockHeight: tip });
-  absent.mockResolvedValue(true);
+  effect.mockResolvedValue("absent");
   // No effect after expiry: the commitment cannot have succeeded.
   await expect(run()).rejects.toBeInstanceOf(ExpiredTransaction);
-  expect(absent).toHaveBeenCalledWith(tip);
+  expect(effect).toHaveBeenCalledWith(tip);
   expect(saved()).toBeUndefined();
+});
+
+it("keeps an expired transfer unknown without a permanent effect to check", async () => {
+  await expect(run()).rejects.toBeInstanceOf(UnknownOutcome);
+  client.getChainTip.mockResolvedValue({ blockHeight: expiry() + 1n });
+  await expect(
+    transact(
+      config,
+      session,
+      persist,
+      () => {},
+      "registration",
+      client as unknown as Client,
+      [call],
+    ),
+  ).rejects.toBeInstanceOf(UnknownOutcome);
+  expect(saved()?.confirmed).toBe(false);
+  expect(client.sendTransaction).toHaveBeenCalledOnce();
+});
+
+it("does not resubmit a known commitment when a later RPC loses its status", async () => {
+  await expect(run()).rejects.toBeInstanceOf(UnknownOutcome);
+  client.getTransactionStatus.mockResolvedValueOnce({
+    status: "committed",
+    blockHeight: 110n,
+  });
+  await expect(run()).rejects.toBeInstanceOf(UnknownOutcome);
+  await expect(run()).rejects.toBeInstanceOf(UnknownOutcome);
+  expect(client.sendTransaction).toHaveBeenCalledOnce();
+});
+
+it("keeps the first commitment across stale status and conflicting receipt reads", async () => {
+  observe([{ status: "committed", blockHeight: 109n }, { status: "retry" }]);
+  await expect(run()).rejects.toBeInstanceOf(UnknownOutcome);
+  expect(saved()?.blockHeight).toBe("109");
+  client.getTransactionReceipt.mockResolvedValue(receipt("abort"));
+  await expect(run()).rejects.toBeInstanceOf(UnknownOutcome);
+  expect(saved()?.blockHeight).toBe("109");
+  expect(client.sendTransaction).toHaveBeenCalledOnce();
 });
 
 it("waits for expiry before it reads state as proof", async () => {
   await expect(run()).rejects.toBeInstanceOf(UnknownOutcome);
   client.getChainTip.mockResolvedValue({ blockHeight: expiry() });
-  absent.mockResolvedValue(true);
+  effect.mockResolvedValue("absent");
   await expect(run()).rejects.toBeInstanceOf(UnknownOutcome);
-  expect(absent).not.toHaveBeenCalled();
+  expect(effect).not.toHaveBeenCalled();
   expect(saved()).toBeDefined();
 });
 
@@ -307,6 +361,25 @@ it("never resends a transaction that the scheduler dropped for good", async () =
   });
   await expect(run()).rejects.toBeInstanceOf(UnknownOutcome);
   expect(client.sendTransaction).toHaveBeenCalledOnce();
+});
+
+it("uses the scheduler name when available instead of the legacy number", () => {
+  expect(
+    resendable({
+      status: "dropped",
+      error: {
+        source: "scheduler",
+        name: "insufficientNativeTokens",
+        code: 99,
+      },
+    }),
+  ).toBe(true);
+  expect(
+    resendable({
+      status: "dropped",
+      error: { source: "scheduler", name: "expired", code: 4 },
+    }),
+  ).toBe(false);
 });
 
 it("resends a transaction dropped for native tokens, which funding can fix", async () => {
