@@ -34,6 +34,7 @@ const sessionSchema = z.object({
     address: z.string().refine(isAddress),
   }),
   ready: z.boolean(),
+  stateSlot: z.string().regex(/^\d+$/).optional(),
   intent: intentSchema.nullable(),
   journal: z.record(
     z.string(),
