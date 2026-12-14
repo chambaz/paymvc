@@ -27,3 +27,6 @@ type Entry = Awaited<ReturnType<typeof readDashboard>>["entries"][number];
 export function requestState(entry: Entry) {
   return entry.kind === Kind.Request ? State[entry.state] : null;
 }
+
+// At our confirmation threshold a resolution can still be reorganized.
+export const needsRecheck = (entry: Entry) => requestState(entry) !== null;

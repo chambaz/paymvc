@@ -40,3 +40,6 @@ export function requestState(entry: Entry) {
     ? ["Pending", "Paid", "Declined"][entry.state]!
     : null;
 }
+
+// At our confirmation threshold a resolution can still be reorganized.
+export const needsRecheck = (entry: Entry) => requestState(entry) !== null;

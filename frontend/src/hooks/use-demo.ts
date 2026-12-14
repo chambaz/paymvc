@@ -1,4 +1,6 @@
 import { operationState } from "../lib/operation";
+import { refreshActivity } from "../lib/activity";
+import { needsRecheck } from "@chain/browser";
 import { useEffect, useRef, useState } from "react";
 import {
   useInfiniteQuery,
@@ -42,7 +44,8 @@ export function useDemo(config: Deployment) {
   const [error, setError] = useState("");
 
   const [loadingMore, setLoadingMore] = useState(false);
-  const limit = useRef(50);
+  const loadOlder = useRef(false);
+  const resolved = useRef<string | undefined>(undefined);
   const cache = useQueryClient();
   const key = deploymentKey(config);
 
@@ -65,7 +68,8 @@ export function useDemo(config: Deployment) {
       }
       try {
         const saved = loadSession(config);
-        if (addressOf(saved) !== addressOf(current.current)) limit.current = 50;
+        if (addressOf(saved) !== addressOf(current.current))
+          loadOlder.current = false;
         current.current = saved;
         setSession(saved);
         setCorrupt(false);
@@ -116,9 +120,25 @@ export function useDemo(config: Deployment) {
     };
   }, [key, config]);
 
+  const dashboardKey = ["dashboard", key, addressOf(session)];
+  type Entry = Awaited<ReturnType<typeof readDashboard>>["entries"][number];
+  type History = Awaited<ReturnType<typeof refreshActivity<Entry>>>;
   const dashboard = useQuery({
-    queryKey: ["dashboard", key, session ? accountFor(session).address : null],
-    queryFn: () => readDashboard(config, current.current!, limit.current),
+    queryKey: dashboardKey,
+    queryFn: () => {
+      const wallet = session!;
+      const priority = resolved.current;
+      return refreshActivity<Entry>(
+        cache.getQueryData<History>(dashboardKey),
+        (before) => readDashboard(config, wallet, 50, before),
+        needsRecheck,
+        loadOlder.current,
+        priority,
+      ).then((history) => {
+        if (resolved.current === priority) resolved.current = undefined;
+        return history;
+      });
+    },
     enabled: Boolean(session?.ready),
     refetchInterval: busy ? false : 15_000,
     retry: 1,
@@ -235,7 +255,8 @@ export function useDemo(config: Deployment) {
       forget(saved, intent.operation);
       saved.intent = null;
       persist();
-
+      if (intent.action === "approve" || intent.action === "decline")
+        resolved.current = intent.id;
       setMessage("");
     });
   }
@@ -268,8 +289,9 @@ export function useDemo(config: Deployment) {
     setMessage("");
     setError("");
 
-    limit.current = 50;
+    loadOlder.current = false;
     cache.removeQueries({ queryKey: ["dashboard", key] });
+    resolved.current = undefined;
     cache.removeQueries({ queryKey: ["contacts", key] });
     cache.removeQueries({ queryKey: ["funding", key] });
   }
@@ -297,10 +319,13 @@ export function useDemo(config: Deployment) {
     dismissFailed,
     loadingMore,
     more: () => {
-      if (loadingMore) return;
-      limit.current += 50;
+      if (loadOlder.current) return;
+      loadOlder.current = true;
       setLoadingMore(true);
-      void dashboard.refetch().finally(() => setLoadingMore(false));
+      void dashboard.refetch().finally(() => {
+        loadOlder.current = false;
+        setLoadingMore(false);
+      });
     },
     refresh: () => Promise.all([dashboard.refetch(), contacts.refetch()]),
   };

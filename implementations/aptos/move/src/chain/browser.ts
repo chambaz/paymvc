@@ -37,3 +37,5 @@ type Entry = Awaited<ReturnType<typeof readDashboard>>["entries"][number];
 export function requestState(entry: Entry) {
   return entry.kind === "Request" ? entry.state : null;
 }
+
+export const needsRecheck = (entry: Entry) => requestState(entry) === "Pending";
