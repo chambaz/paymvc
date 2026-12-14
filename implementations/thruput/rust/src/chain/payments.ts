@@ -23,7 +23,7 @@ import {
   type Intent,
   type Session,
 } from "./session";
-import { ResultPending, transact } from "./transactions";
+import { transact, type Effect } from "./transactions";
 
 const app = PayMVC.v0_1;
 const token = ERC20.v0_1;
@@ -42,8 +42,6 @@ const FUNDING_REQUIRED = 100_000_000n;
 const ACTIVITY_PAGE = 5n;
 /** Six profiles fill five contacts even when one is the owner. */
 const PROFILE_PAGE = 6n;
-/** The RPC accepts at most 16 views in one batch. */
-const MAX_VIEWS = 16;
 
 export class FundingRequired extends Error {
   constructor(c: Deployment) {
@@ -67,7 +65,7 @@ function parseEntryId(id: string) {
 /** Verifications in this page, by deployment. The contracts cannot change. */
 const verified = new Map<string, Promise<Client>>();
 const deploymentId = (c: Deployment) =>
-  `${c.networkHash}:${c.address}:${c.rpcUrl}`;
+  `${c.networkHash}:${c.address}:${c.contractHash}:${c.credits}:${c.creditsHash}:${c.rpcUrl}`;
 
 /**
  * Checks the network, both contract code hashes, the token that PayMVC binds, and its
@@ -105,6 +103,10 @@ async function withDeployment<T>(
 
 async function checkDeployment(c: Deployment) {
   const client = await clientFor(c);
+  // SDK discovery reads getServerLimits. Keep each count and its companion
+  // view in a single snapshot, even on endpoints with small batch limits.
+  if ((client.discovery.limits?.simulationBatch?.maxInvocations ?? 0) < 2)
+    throw new Error("This RPC must support at least two views per batch.");
   const address = addressFromBase58(c.address);
   const credits = addressFromBase58(c.credits);
   const [network, paymvcCode, creditsCode, { results }] = await Promise.all([
@@ -240,8 +242,23 @@ export async function readDashboard(
       remaining -= size;
     }
     const entries: DisplayEntry[] = [];
-    for (let i = 0; i < pages.length; i += MAX_VIEWS) {
-      const calls = pages.slice(i, i + MAX_VIEWS);
+    const limits = client.discovery.limits!;
+    const batch = limits.simulationBatch!;
+    // Every activity request has the same fixed-width arguments. An omitted
+    // gas limit counts as maxSimulationGas against the aggregate RPC budget.
+    const size = pages.length
+      ? Math.min(
+          batch.maxInvocations,
+          Math.floor(
+            batch.maxCalldataBytes / pages[0]!.request.calldata.length,
+          ),
+          Number(batch.maxGas / limits.maxSimulationGas),
+        )
+      : 0;
+    if (pages.length && size < 1)
+      throw new Error("This RPC cannot read activity pages.");
+    for (let i = 0; i < pages.length; i += size) {
+      const calls = pages.slice(i, i + size);
       const { results } = await client.readViews({
         minStateBlockHeight: head.stateBlockHeight,
         calls,
@@ -296,10 +313,9 @@ export function payments(
           "registration",
           client,
           [app.register.invocation(address, CALL_GAS)],
-          async (height) => !(await isRegistered(height)),
+          async (height) =>
+            (await isRegistered(height)) ? "matched" : "absent",
         );
-        if (!(await isRegistered(confirmedHeight(s))))
-          throw new ResultPending();
         s.ready = true;
         persist();
       });
@@ -382,8 +398,11 @@ export function payments(
               throw new Error(
                 "This request has already been resolved. Refresh its status.",
               );
-            // An approval allows PayMVC exactly the amount on chain.
-            if (intent.action === "approve" && request.amount !== amount)
+            if (
+              request.kind !== 1n ||
+              request.amount !== amount ||
+              toBase58(request.from) !== intent.recipient
+            )
               throw new Error(
                 "This request does not match the chain. Refresh and try again.",
               );
@@ -401,8 +420,27 @@ export function payments(
               );
           }
         }
-        // A send or request is absent while its key has no entry. An approval
-        // or decline is absent while the request is still pending.
+        const checkEffect = async (height: bigint): Promise<Effect> => {
+          const value = await entry(height);
+          if (!value) return creating ? "absent" : "unknown";
+          if (
+            value.amount !== amount ||
+            ![0n, 1n, 2n].includes(value.state) ||
+            toHex0x(value.operation) !== toHex0x(key.operation) ||
+            toBase58(creating ? value.from : value.to) !== toBase58(owner) ||
+            toBase58(creating ? value.to : value.from) !== intent.recipient ||
+            value.kind !== (intent.action === "send" ? 0n : 1n)
+          )
+            return "unknown";
+          if (intent.action === "send")
+            return value.state === 1n ? "matched" : "unknown";
+          // A newly created request may already have been resolved.
+          if (intent.action === "request") return "matched";
+          if (value.state === 0n) return "absent";
+          if (value.state === 1n)
+            return intent.action === "approve" ? "matched" : "paid";
+          return intent.action === "decline" ? "matched" : "declined";
+        };
         await transact(
           c,
           s,
@@ -411,25 +449,8 @@ export function payments(
           label,
           client,
           calls,
-          async (height) => {
-            const value = await entry(height);
-            return creating ? value === null : value?.state === 0n;
-          },
+          checkEffect,
         );
-        const value = await entry(confirmedHeight(s));
-        const self = accountFor(s).address;
-        if (
-          !value ||
-          value.amount !== amount ||
-          toBase58(creating ? value.from : value.to) !== self ||
-          toBase58(creating ? value.to : value.from) !== intent.recipient ||
-          (intent.action === "send" &&
-            (value.kind !== 0n || value.state !== 1n)) ||
-          (intent.action === "request" && value.kind !== 1n) ||
-          (intent.action === "approve" && value.state !== 1n) ||
-          (intent.action === "decline" && value.state !== 2n)
-        )
-          throw new ResultPending();
       });
     },
   };

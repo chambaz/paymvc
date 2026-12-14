@@ -14,12 +14,8 @@ import {
   type Session,
   type Intent,
 } from "../src/chain/session";
-import {
-  payments,
-  paymentCoin,
-  readDashboard,
-  readContacts,
-} from "../src/chain/payments";
+import { payments, paymentCoin, readDashboard } from "../src/chain/payments";
+import { hasContact } from "./directory";
 import { transact } from "../src/chain/transactions";
 import { writeEvidence } from "./evidence";
 
@@ -112,16 +108,8 @@ for (const user of ["a", "b"] as const) {
   });
 }
 await step("directory", async () => {
-  assert.ok(
-    (await readContacts(c, users.a, 0n)).addresses.includes(
-      accountFor(users.b).address,
-    ),
-  );
-  assert.ok(
-    (await readContacts(c, users.b, 0n)).addresses.includes(
-      accountFor(users.a).address,
-    ),
-  );
+  assert.ok(await hasContact(c, users.a, accountFor(users.b).address));
+  assert.ok(await hasContact(c, users.b, accountFor(users.a).address));
 });
 const operation = (label: string) =>
   Buffer.from(label.padEnd(32, "\0")).toString("hex");

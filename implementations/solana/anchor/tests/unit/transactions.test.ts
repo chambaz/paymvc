@@ -14,7 +14,8 @@ import {
 const mocks = vi.hoisted(() => ({
   status: vi.fn(),
   height: vi.fn(),
-  slot: vi.fn(),
+  effect: vi.fn(),
+  blockhash: vi.fn(),
   broadcast: vi.fn(),
   simulate: vi.fn(),
 }));
@@ -24,17 +25,19 @@ vi.mock("../../src/chain/config", async (importOriginal) => ({
     getSignatureStatuses: (...args: unknown[]) => ({
       send: () => mocks.status(...args),
     }),
-    getBlockHeight: (...args: unknown[]) => ({
-      send: () => mocks.height(...args),
+    getEpochInfo: (...args: unknown[]) => ({
+      send: async () => ({
+        blockHeight: await mocks.height(...args),
+        absoluteSlot: 150n,
+      }),
     }),
-    getSlot: (...args: unknown[]) => ({
-      send: () => mocks.slot(...args),
-    }),
+
     sendTransaction: (...args: unknown[]) => ({
       send: () => mocks.broadcast(...args),
     }),
-    getLatestBlockhash: () => ({
+    getLatestBlockhash: (...args: unknown[]) => ({
       send: async () => ({
+        context: { slot: mocks.blockhash(...args) },
         value: {
           blockhash: "11111111111111111111111111111111",
           lastValidBlockHeight: 300n,
@@ -60,7 +63,8 @@ afterEach(() => {
 beforeEach(async () => {
   vi.resetAllMocks();
   vi.useFakeTimers();
-  mocks.slot.mockResolvedValue(150n);
+  mocks.effect.mockResolvedValue("absent");
+  mocks.blockhash.mockReturnValue(47n);
   session = {
     ...(await newSession(config)),
     journal: {
@@ -90,6 +94,8 @@ const run = (persist = () => {}, c = config) =>
       async () => {
         throw new Error("Must not reconstruct a saved transaction");
       },
+      undefined,
+      mocks.effect,
     ),
   );
 const confirmed = { confirmationStatus: "confirmed", err: null, slot: 7n };
@@ -333,9 +339,11 @@ describe("a new transaction", () => {
     expect((error as Error).message).toContain("already been resolved");
     expect(session.journal.new).toBeUndefined();
     expect(mocks.broadcast).not.toHaveBeenCalled();
-    // The simulation waits for the newest state that the instructions read.
+    expect(mocks.blockhash).toHaveBeenCalledWith(
+      expect.objectContaining({ minContextSlot: 42n }),
+    );
     expect(mocks.simulate.mock.calls[0]![1]).toMatchObject({
-      minContextSlot: 42n,
+      minContextSlot: 47n,
     });
   });
   it("saves the PayMVC instruction's index with the signed bytes", async () => {
@@ -350,4 +358,38 @@ describe("a new transaction", () => {
       confirmed: true,
     });
   });
+});
+
+it("checks the durable effect at the finalized bank before releasing evidence", async () => {
+  mocks.status.mockResolvedValue({ context: { slot: 150n }, value: [null] });
+  mocks.height.mockResolvedValue(101n);
+  mocks.effect.mockResolvedValue("present");
+  await expect(run()).resolves.toBe(150n);
+  expect(mocks.effect).toHaveBeenCalledWith(150n);
+  expect(session.journal.send?.raw).toBe("saved-wire-bytes");
+  expect(mocks.broadcast).not.toHaveBeenCalled();
+});
+it("keeps the transaction if the expiry account read is unavailable", async () => {
+  mocks.status.mockResolvedValue({ context: { slot: 150n }, value: [null] });
+  mocks.height.mockResolvedValue(101n);
+  mocks.effect.mockRejectedValue(new Error("minimum slot not reached"));
+  await expect(run()).rejects.toBeInstanceOf(UnknownOutcome);
+  expect(session.journal.send).toBeDefined();
+});
+
+it("releases a terminal conflict without offering to retry the losing action", async () => {
+  mocks.status.mockResolvedValue({ context: { slot: 150n }, value: [null] });
+  mocks.height.mockResolvedValue(101n);
+  mocks.effect.mockResolvedValue("conflict");
+  session.intent = {
+    operation: "send",
+    action: "approve",
+    amount: "5",
+    recipient: config.program,
+    id: config.program,
+  };
+  await expect(run()).rejects.toThrow(/already resolved/);
+  expect(session.intent).toBeNull();
+  expect(session.journal.send).toBeUndefined();
+  expect(mocks.broadcast).not.toHaveBeenCalled();
 });

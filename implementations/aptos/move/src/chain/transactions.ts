@@ -74,7 +74,7 @@ export async function transact(
    * never undone, so an absent effect after the sequence number was used proves that
    * the saved transaction did not apply.
    */
-  absent: (version: bigint) => Promise<boolean> = async () => true,
+  absent?: (version: bigint) => Promise<boolean>,
 ) {
   const client = server(c);
   let record = s.journal[label];
@@ -169,6 +169,8 @@ export async function transact(
       const used = await atSequence().catch(() => undefined);
       if (used?.hash === record.hash) result = used;
       else {
+        // Funding and external transfers have no durable PayMVC entry.
+        if (!absent) throw new UnknownOutcome();
         const absentAt = await absent(BigInt(version)).catch(() => {
           throw new UnknownOutcome();
         });

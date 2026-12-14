@@ -1,5 +1,6 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import {
+  TransactionReceiptNotFoundError,
   ContractFunctionRevertedError,
   decodeFunctionData,
   encodeErrorResult,
@@ -27,7 +28,13 @@ import {
   type Intent,
 } from "../../src/chain/session";
 
-const mocks = vi.hoisted(() => ({ read: vi.fn(), transact: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  read: vi.fn(),
+  transact: vi.fn(),
+  receipt: vi.fn(),
+  count: vi.fn(),
+  broadcast: vi.fn(),
+}));
 /** The receipt that a confirmed transaction returns. Reads after it use its block. */
 const receipt = { blockNumber: 9n };
 vi.mock("../../src/chain/config", async (original) => ({
@@ -42,6 +49,9 @@ vi.mock("../../src/chain/config", async (original) => ({
       number: blockTag === "safe" ? 9n : 10n,
     }),
     readContract: mocks.read,
+    getTransactionReceipt: mocks.receipt,
+    getTransactionCount: mocks.count,
+    sendRawTransaction: mocks.broadcast,
   }),
 }));
 vi.mock("../../src/chain/transactions", async (original) => ({
@@ -377,4 +387,83 @@ it("declines without a permit or a balance check", async () => {
 it("uses nonzero operation IDs without changing saved ID generation", () => {
   expect(() => validateOperation(`0x${"0".repeat(64)}`)).toThrow("nonzero");
   expect(() => validateOperation(operationId())).not.toThrow();
+});
+
+async function savedAttempt() {
+  const { transact } = await vi.importActual<
+    typeof import("../../src/chain/transactions")
+  >("../../src/chain/transactions");
+  mocks.transact.mockImplementation(transact);
+  const raw = await accountFor(session).signTransaction({
+    chainId: config.chainId,
+    type: "eip1559",
+    to: config.address,
+    nonce: 5,
+    gas: 100000n,
+    maxFeePerGas: 10n,
+    maxPriorityFeePerGas: 1n,
+  });
+  const hash = keccak256(raw);
+  session.journal[intent.operation] = { raw, hash, confirmed: false };
+  mocks.receipt.mockRejectedValue(
+    new TransactionReceiptNotFoundError({ hash }),
+  );
+  mocks.count.mockResolvedValue(6);
+  return hash;
+}
+it.each(["send", "approve", "decline"] as const)(
+  "keeps a matching %s with missing receipts and a consumed nonce",
+  async (action) => {
+    const hash = await savedAttempt();
+    const request = operationId();
+    const next = { ...intent, action };
+    if (action !== "send") {
+      next.id = entryId(intent.recipient, request);
+      entry = {
+        from: intent.recipient,
+        to: owner,
+        operation: request,
+        amount: 7n,
+        kind: Kind.Request,
+        state: action === "approve" ? State.Paid : State.Declined,
+      };
+    }
+    const app = payments(
+      { ...config, chainId: 10143 },
+      session,
+      () => {},
+      () => {},
+    );
+    await expect(app.execute(next)).rejects.toThrow("Outcome unknown");
+    expect(session.journal[intent.operation]?.hash).toBe(hash);
+    expect(mocks.read).toHaveBeenCalledWith(
+      expect.objectContaining({ functionName: "entry", blockTag: "safe" }),
+    );
+    expect(mocks.broadcast).not.toHaveBeenCalled();
+    mocks.receipt.mockResolvedValue({
+      status: "success",
+      transactionHash: hash,
+      blockNumber: 9n,
+    });
+    await app.execute(next);
+    expect(session.journal[intent.operation]?.minedHash).toBe(hash);
+  },
+);
+it("settles a reverted signed response when a reorg removed the request", async () => {
+  const hash = await savedAttempt();
+  entry = undefined;
+  mocks.receipt.mockResolvedValue({
+    status: "reverted",
+    transactionHash: hash,
+    blockNumber: 9n,
+  });
+  await expect(
+    run({
+      ...intent,
+      action: "approve",
+      id: entryId(intent.recipient, operationId()),
+    }),
+  ).rejects.toThrow("failed on-chain");
+  expect(session.journal[intent.operation]).toBeUndefined();
+  expect(mocks.broadcast).not.toHaveBeenCalled();
 });

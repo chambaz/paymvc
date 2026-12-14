@@ -1,4 +1,5 @@
-import { normalizeAddress, parseDeployment, type Deployment } from "./config";
+import { parseAddress, toBase58 } from "@thruputchain/client";
+import { parseDeployment, type Deployment } from "./config";
 import type { readDashboard } from "./payments";
 
 export const deploymentUrl = () => "/deployment.json";
@@ -13,7 +14,15 @@ export function networkDetails(config: Deployment, _visitor: string) {
   } as const;
 }
 
-export { normalizeAddress as recipientAddress };
+export function recipientAddress(input: string) {
+  try {
+    return toBase58(parseAddress(input));
+  } catch {
+    throw new Error(
+      "Enter a complete Thruput address in base58 or Z StrKey format.",
+    );
+  }
+}
 export const sameAddress = (a: string, b: string) => a === b;
 export const creationId = (_owner: string, _operation: string) => "";
 
