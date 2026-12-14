@@ -13,6 +13,7 @@ const migrated = new Set([
   "implementations/ethereum/foundry",
   "implementations/solana/anchor",
   "implementations/solana/pinocchio",
+  "implementations/stellar/soroban",
   "implementations/sui/move",
 ]);
 const reference = join(root, "frontend");
