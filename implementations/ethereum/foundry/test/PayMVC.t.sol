@@ -130,7 +130,17 @@ contract PayMVCTest {
         app.entry(bob, OP1);
     }
 
+    function assertSettlementState(address payer, uint256 count) internal view {
+        require(token.allowance(payer, address(app)) == 3);
+        require(token.nonces(payer) == 0);
+        require(token.balanceOf(alice) == 100 && token.balanceOf(bob) == 100);
+        require(app.activityCount(alice) == count && app.activityCount(bob) == count);
+    }
+
     function testInsufficientTransferRollsBackEverything() public {
+        vm.prank(alice);
+        require(token.approve(address(app), 3));
+        assertSettlementState(alice, 0);
         (uint8 v, bytes32 r, bytes32 s) = permit(ALICE, 101);
         vm.expectRevert(
             abi.encodeWithSelector(IERC20Errors.ERC20InsufficientBalance.selector, alice, 100, 101)
@@ -139,8 +149,7 @@ contract PayMVCTest {
         app.send(bob, 101, OP1, type(uint256).max, v, r, s);
         vm.expectRevert(PayMVC.NotFound.selector);
         app.entry(alice, OP1);
-        require(app.activityCount(alice) == 0 && token.balanceOf(alice) == 100);
-        require(token.nonces(alice) == 0);
+        assertSettlementState(alice, 0);
     }
 
     function testCanonicalValidationErrors() public {
@@ -174,6 +183,21 @@ contract PayMVCTest {
         app.send(bob, 1_000_001, OP1, type(uint256).max, v, r, s);
         vm.stopPrank();
         require(token.balanceOf(alice) == 100);
+    }
+
+    function testFundedUnregisteredSenderCannotPay() public {
+        vm.prank(alice);
+        require(token.transfer(outsider, 10));
+        vm.startPrank(outsider);
+        require(token.approve(address(app), 7));
+        vm.expectRevert(PayMVC.NotRegistered.selector);
+        app.send(bob, 7, OP1, 0, 0, bytes32(0), bytes32(0));
+        vm.stopPrank();
+        require(token.balanceOf(outsider) == 10 && token.balanceOf(bob) == 100);
+        require(token.allowance(outsider, address(app)) == 7);
+        require(app.activityCount(outsider) == 0 && app.activityCount(bob) == 0);
+        vm.expectRevert(PayMVC.NotFound.selector);
+        app.entry(outsider, OP1);
     }
 
     function testReplayAndDistinctOperations() public {
@@ -291,6 +315,9 @@ contract PayMVCTest {
     function testInsufficientApprovalStaysPending() public {
         vm.prank(alice);
         app.request(bob, 101, OP1);
+        vm.prank(bob);
+        require(token.approve(address(app), 3));
+        assertSettlementState(bob, 1);
         (uint8 v, bytes32 r, bytes32 s) = permit(BOB, 101);
         vm.expectRevert(
             abi.encodeWithSelector(IERC20Errors.ERC20InsufficientBalance.selector, bob, 100, 101)
@@ -298,7 +325,7 @@ contract PayMVCTest {
         vm.prank(bob);
         app.approve(alice, OP1, type(uint256).max, v, r, s);
         require(app.entry(alice, OP1).state == PayMVC.State.Pending);
-        require(token.balanceOf(bob) == 100);
+        assertSettlementState(bob, 1);
     }
 
     function testDeclineNeedsNoCreditsOrPermit() public {
@@ -330,6 +357,25 @@ contract PayMVCTest {
         require(token.transfer(outsider, 10));
         require(token.balanceOf(alice) == 90 && token.balanceOf(outsider) == 10);
         require(app.activityCount(alice) == 0);
+    }
+
+    function testApprovalKeepsOriginalPositionForBothAccounts() public {
+        vm.prank(alice);
+        app.request(bob, 20, OP1);
+        send(BOB, alice, 7, OP2);
+        approve(BOB, alice, OP1, 20);
+        assertApprovalHistory(alice);
+        assertApprovalHistory(bob);
+    }
+
+    function assertApprovalHistory(address account) internal view {
+        require(app.activityCount(account) == 2);
+        PayMVC.Entry[] memory rows = app.activity(account, 2, 50);
+        require(rows.length == 2);
+        require(rows[0].from == bob && rows[0].operation == OP2);
+        require(rows[0].kind == PayMVC.Kind.Transfer && rows[0].state == PayMVC.State.Paid);
+        require(rows[1].from == alice && rows[1].operation == OP1);
+        require(rows[1].kind == PayMVC.Kind.Request && rows[1].state == PayMVC.State.Paid);
     }
 
     function testActivityCursorIsStable() public {

@@ -29,7 +29,12 @@ import {
   type Session,
   type Intent,
 } from "./session";
-import { transact, ResultPending, type Progress } from "./transactions";
+import {
+  transact,
+  ResultPending,
+  type Progress,
+  type Recovery,
+} from "./transactions";
 
 /** The Kind and State enums in contracts/PayMVC.sol. */
 export const Kind = { Transfer: 0, Request: 1 } as const;
@@ -165,7 +170,11 @@ export function payments(
   const account = accountFor(session);
   const owner = account.address;
   /** A saved transaction is never signed again, so `build` runs only for a new one. */
-  const tx = async (label: string, build: () => Hex | Promise<Hex>) =>
+  const tx = async (
+    label: string,
+    build: () => Hex | Promise<Hex>,
+    recovery: Recovery,
+  ) =>
     transact(
       config,
       session,
@@ -174,6 +183,8 @@ export function payments(
       label,
       config.address,
       session.journal[label] ? "0x" : await build(),
+      0n,
+      recovery,
     );
   async function checkBalance(amount: bigint, operation: Hex) {
     if (session.journal[operation]) return;
@@ -241,34 +252,47 @@ export function payments(
       new Error("The saved operation does not match its on-chain record.");
     if (intent.action === "send" || intent.action === "request") {
       const { operation, recipient } = intent;
-      let entry = await readEntry(config, owner, operation);
+      const read = (block?: bigint) =>
+        readEntry(config, owner, operation, block);
+      let entry = await read();
       if (!entry) {
         if (intent.action === "send") await checkBalance(amount, operation);
-        const receipt = await tx(operation, async () =>
-          intent.action === "send"
-            ? encodeFunctionData({
-                abi: paymvcAbi,
-                functionName: "send",
-                args: [recipient, amount, operation, ...(await permit(amount))],
-              })
-            : encodeFunctionData({
-                abi: paymvcAbi,
-                functionName: "request",
-                args: [recipient, amount, operation],
-              }),
+        const receipt = await tx(
+          operation,
+          async () =>
+            intent.action === "send"
+              ? encodeFunctionData({
+                  abi: paymvcAbi,
+                  functionName: "send",
+                  args: [
+                    recipient,
+                    amount,
+                    operation,
+                    ...(await permit(amount)),
+                  ],
+                })
+              : encodeFunctionData({
+                  abi: paymvcAbi,
+                  functionName: "request",
+                  args: [recipient, amount, operation],
+                }),
+          { noEffect: async (block) => !(await read(block)) },
         );
         entry = await effectAfter(
           receipt,
-          (block) => readEntry(config, owner, operation, block),
+          read,
           (found) => found !== undefined,
         );
       } else {
         // A saved receipt and the matching entry suffice even if the RPC
         // no longer serves the receipt. A used nonce alone cannot disprove it.
         const saved = session.journal[operation];
-        if (saved && !saved.confirmed) await tx(operation, () => "0x");
+        if (saved && !saved.confirmed)
+          await tx(operation, () => "0x", { effectVisible: true });
       }
       if (
+        entryId(entry.from, entry.operation) !== entryId(owner, operation) ||
+        (intent.action === "send" && entry.state !== State.Paid) ||
         entry.to.toLowerCase() !== recipient.toLowerCase() ||
         entry.amount !== amount ||
         entry.kind !== (intent.action === "send" ? Kind.Transfer : Kind.Request)
@@ -276,46 +300,58 @@ export function payments(
         throw mismatch();
     } else {
       const { from, operation } = parseEntryId(intent.id);
-      const entry = await readEntry(config, from, operation);
-      if (
-        !entry ||
-        entry.kind !== Kind.Request ||
-        entry.to.toLowerCase() !== owner.toLowerCase() ||
-        entry.from.toLowerCase() !== intent.recipient.toLowerCase() ||
-        entry.amount !== amount
-      )
-        throw mismatch();
+      const read = (block?: bigint) =>
+        readEntry(config, from, operation, block);
+      const entry = await read();
+      const saved = session.journal[intent.operation];
       const expected =
         intent.action === "approve" ? State.Paid : State.Declined;
-      if (entry.state !== State.Pending && entry.state !== expected)
-        throw new Error(
-          "This request has already been resolved. Refresh its status.",
-        );
-      if (entry.state === expected) {
-        const saved = session.journal[intent.operation];
-        if (saved && !saved.confirmed) await tx(intent.operation, () => "0x");
+      const matches = (row: NonNullable<typeof entry>) =>
+        entryId(row.from, row.operation) === entryId(from, operation) &&
+        row.kind === Kind.Request &&
+        row.to.toLowerCase() === owner.toLowerCase() &&
+        row.from.toLowerCase() === intent.recipient.toLowerCase() &&
+        row.amount === amount;
+      if (entry && !matches(entry)) throw mismatch();
+      if (entry?.state === expected) {
+        if (saved && !saved.confirmed)
+          await tx(intent.operation, () => "0x", { effectVisible: true });
         return;
       }
-      if (intent.action === "approve")
-        await checkBalance(amount, intent.operation);
-      const receipt = await tx(intent.operation, async () =>
-        intent.action === "approve"
-          ? encodeFunctionData({
-              abi: paymvcAbi,
-              functionName: "approve",
-              args: [from, operation, ...(await permit(amount))],
-            })
-          : encodeFunctionData({
-              abi: paymvcAbi,
-              functionName: "decline",
-              args: [from, operation],
-            }),
+      // A reorg can remove the request after signing. A saved revert still
+      // settles the attempt; never construct a response to a missing request.
+      if (!saved) {
+        if (!entry) throw mismatch();
+        if (entry.state !== State.Pending)
+          throw new Error(
+            "This request has already been resolved. Refresh its status.",
+          );
+        if (intent.action === "approve")
+          await checkBalance(amount, intent.operation);
+      }
+      const receipt = await tx(
+        intent.operation,
+        async () =>
+          intent.action === "approve"
+            ? encodeFunctionData({
+                abi: paymvcAbi,
+                functionName: "approve",
+                args: [from, operation, ...(await permit(amount))],
+              })
+            : encodeFunctionData({
+                abi: paymvcAbi,
+                functionName: "decline",
+                args: [from, operation],
+              }),
+        {
+          noEffect: async (block) => (await read(block))?.state !== expected,
+        },
       );
       await effectAfter(
         receipt,
-        (block) => readEntry(config, from, operation, block),
+        read,
         (found): found is NonNullable<typeof found> =>
-          found?.state === expected,
+          found?.state === expected && matches(found),
       );
     }
   }
@@ -332,14 +368,20 @@ export function payments(
           : { blockNumber }),
       });
     const saved = session.journal.register;
-    if ((saved && !saved.confirmed) || !(await read())) {
+    const registered = await read();
+    if ((saved && !saved.confirmed) || !registered) {
       progress("Checking testnet funding");
       const { required, balance } = await fundingBudget(config, owner);
       if (!session.journal.register && balance < required)
         throw new FundingRequired(config, owner, required);
       progress("Registering your wallet");
-      const receipt = await tx("register", () =>
-        encodeFunctionData({ abi: paymvcAbi, functionName: "register" }),
+      const receipt = await tx(
+        "register",
+        () => encodeFunctionData({ abi: paymvcAbi, functionName: "register" }),
+        {
+          effectVisible: registered,
+          noEffect: async (block) => !(await read(block)),
+        },
       );
       await effectAfter(
         receipt,
@@ -356,11 +398,10 @@ export function payments(
 }
 
 /** Pin all reads in a page to one eligible block. Monad's head is speculative. */
-async function snapshotBlock(config: Deployment) {
-  const client = publicClient(config);
-  if (networkFor(config.chainId).confirmation === "latest")
-    return client.getBlockNumber({ cacheTime: 0 });
-  return (await client.getBlock({ blockTag: "safe" })).number;
+function snapshotBlock(config: Deployment) {
+  return publicClient(config).getBlock({
+    blockTag: networkFor(config.chainId).confirmation,
+  });
 }
 
 export async function readContacts(
@@ -369,7 +410,7 @@ export async function readContacts(
   start: bigint,
 ) {
   const client = publicClient(config);
-  const blockNumber = await snapshotBlock(config);
+  const { number: blockNumber } = await snapshotBlock(config);
   const count = await client.readContract({
     address: config.address,
     abi: paymvcAbi,
@@ -380,23 +421,19 @@ export async function readContacts(
     address: config.address,
     abi: paymvcAbi,
     functionName: "profiles",
-    args: [start, 5n],
+    args: [start, 6n],
     blockNumber,
   });
   const owner = accountFor(session).address.toLowerCase();
-  let next = start + BigInt(page.length);
-  const addresses = page.filter((address) => address.toLowerCase() !== owner);
-  // At most one self entry exists. One bounded read fills its place without skipping a user.
-  if (addresses.length < page.length && next < count) {
-    const extra = await client.readContract({
-      address: config.address,
-      abi: paymvcAbi,
-      functionName: "profiles",
-      args: [next, 1n],
-      blockNumber,
-    });
-    addresses.push(...extra);
-    next += BigInt(extra.length);
+  // Consume a trailing self entry, but leave the sixth contact for the next page.
+  let next = start;
+  const addresses: Address[] = [];
+  for (const address of page) {
+    if (address.toLowerCase() !== owner) {
+      if (addresses.length === 5) break;
+      addresses.push(address);
+    }
+    next++;
   }
   return { addresses, next: next < count ? next : undefined };
 }
@@ -406,10 +443,15 @@ export async function readDashboard(
   config: Deployment,
   session: Session,
   limit: number,
+  cursor?: bigint,
 ) {
   const client = publicClient(config);
   const owner = accountFor(session).address;
-  const blockNumber = await snapshotBlock(config);
+  const { number: blockNumber, hash } = await snapshotBlock(config);
+  if (blockNumber < BigInt(session.stateBlock ?? "0"))
+    throw new Error(
+      "The node is behind the last confirmed transaction. Refresh to try again.",
+    );
   const [balance, count] = await Promise.all([
     client.readContract({
       address: config.token,
@@ -426,7 +468,8 @@ export async function readDashboard(
       blockNumber,
     }),
   ]);
-  const shown = count < BigInt(limit) ? count : BigInt(limit);
+  const before = cursor ?? count;
+  const shown = before < BigInt(limit) ? before : BigInt(limit);
   // Each page starts below an absolute history index, so pages never overlap.
   const pages = await Promise.all(
     Array.from({ length: Math.ceil(Number(shown) / 50) }, (_, page) =>
@@ -434,7 +477,7 @@ export async function readDashboard(
         address: config.address,
         abi: paymvcAbi,
         functionName: "activity",
-        args: [owner, count - BigInt(page * 50), 50n],
+        args: [owner, before - BigInt(page * 50), 50n],
         blockNumber,
       }),
     ),
@@ -442,7 +485,11 @@ export async function readDashboard(
   const entries = pages
     .flat()
     .map((entry) => ({ ...entry, id: entryId(entry.from, entry.operation) }));
-  return { balance, count, entries, blockNumber };
+  // Before retaining older pages, check that this snapshot is still on the
+  // canonical chain. A reorg can undo a resolution without changing the count.
+  const isCanonical = async () =>
+    (await client.getBlock({ blockNumber })).hash === hash;
+  return { balance, count, entries, blockNumber, isCanonical };
 }
 export type Dashboard = Awaited<ReturnType<typeof readDashboard>>;
 export type ActivityEntry = Dashboard["entries"][number];

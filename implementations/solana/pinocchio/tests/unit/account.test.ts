@@ -1,6 +1,20 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { address } from "@solana/kit";
-import { TOKEN_PROGRAM_ADDRESS } from "@solana-program/token";
+import {
+  address,
+  getBase64Decoder,
+  type ReadonlyUint8Array,
+  type Address,
+} from "@solana/kit";
+import {
+  TOKEN_PROGRAM_ADDRESS,
+  AccountState,
+  getTokenEncoder,
+} from "@solana-program/token";
+import {
+  getProfileEncoder,
+  getMembersEncoder,
+  getDirectoryEncoder,
+} from "../../src/chain/generated";
 import { parseDeployment, pda } from "../../src/chain/config";
 import { accountFor, newSession } from "../../src/chain/session";
 
@@ -18,7 +32,6 @@ const config = parseDeployment({
 const owner = address("9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin");
 const SLOT = 77n;
 const mocks = vi.hoisted(() => ({
-  token: vi.fn(),
   multiple: vi.fn(),
   activity: vi.fn(),
   entries: vi.fn(),
@@ -31,32 +44,47 @@ vi.mock("../../src/chain/config", async (importOriginal) => ({
     }),
   }),
 }));
-vi.mock("@solana-program/token", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@solana-program/token")>()),
-  decodeToken: mocks.token,
-}));
 vi.mock("../../src/chain/generated", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/chain/generated")>()),
-  decodeProfile: () => ({
-    exists: true,
-    programAddress: config.program,
-    data: { activityCount: 3n },
-  }),
   fetchAllActivity: mocks.activity,
   fetchAllEntry: mocks.entries,
 }));
-const { readAccount, readDashboard } = await import("../../src/chain/payments");
+const { readAccount, readDashboard, readContacts } =
+  await import("../../src/chain/payments");
 
-beforeEach(() => {
-  vi.resetAllMocks();
+const raw = (data: ReadonlyUint8Array, program = config.program) => ({
+  owner: program,
+  data: [getBase64Decoder().decode(data), "base64"],
+});
+const profile = raw(getProfileEncoder().encode({ owner, activityCount: 3n }));
+const balance = (mint: Address) =>
+  raw(
+    getTokenEncoder().encode({
+      mint,
+      owner,
+      amount: 42n,
+      state: AccountState.Initialized,
+      delegate: null,
+      isNative: null,
+      delegatedAmount: 0n,
+      closeAuthority: null,
+    }),
+    TOKEN_PROGRAM_ADDRESS,
+  );
+const snapshot = (token: unknown) =>
   mocks.multiple.mockResolvedValue({
     context: { slot: SLOT },
-    value: [null, null],
+    value: [profile, token],
   });
+beforeEach(() => {
+  vi.resetAllMocks();
+  snapshot(null);
 });
-
+it("does not decode lamports at a prefunded token address as credits", async () => {
+  snapshot({ owner: "11111111111111111111111111111111", data: ["", "base64"] });
+  expect((await readAccount(config, owner)).balance).toBe(0n);
+});
 it("reads the profile and the token account in one call at one slot", async () => {
-  mocks.token.mockReturnValue({ exists: false });
   expect(await readAccount(config, owner)).toEqual({
     slot: SLOT,
     balance: 0n,
@@ -67,27 +95,18 @@ it("reads the profile and the token account in one call at one slot", async () =
 });
 
 it("reads the credits of an open token account", async () => {
-  mocks.token.mockReturnValue({
-    exists: true,
-    programAddress: TOKEN_PROGRAM_ADDRESS,
-    data: { owner, mint: await pda(config, "mint"), amount: 42n },
-  });
+  snapshot(balance(await pda(config, "mint")));
   expect((await readAccount(config, owner)).balance).toBe(42n);
 });
 
 it("rejects a token account for another mint", async () => {
-  mocks.token.mockReturnValue({
-    exists: true,
-    programAddress: TOKEN_PROGRAM_ADDRESS,
-    data: { owner, mint: owner, amount: 42n },
-  });
+  snapshot(balance(owner));
   await expect(readAccount(config, owner)).rejects.toThrow(
     "Token account verification failed.",
   );
 });
 
 it("reads activity no older than the account snapshot", async () => {
-  mocks.token.mockReturnValue({ exists: false });
   const entry = address("11111111111111111111111111111111");
   mocks.activity.mockResolvedValue([
     {
@@ -114,3 +133,45 @@ it("reads activity no older than the account snapshot", async () => {
   for (const read of [mocks.activity, mocks.entries])
     expect(read.mock.calls[0]![2]).toMatchObject({ minContextSlot: SLOT });
 });
+
+it.each([5, 10])(
+  "consumes self after %i other owners without skipping a new registration",
+  async (n) => {
+    const session = await newSession(config);
+    const peers = await Promise.all(
+      Array.from(
+        { length: n },
+        async () => accountFor(await newSession(config)).address,
+      ),
+    );
+    const owners = [
+      ...peers,
+      accountFor(session).address,
+      ...Array(31 - n).fill(owner),
+    ];
+    const reply = (data: ReadonlyUint8Array) => ({
+      context: { slot: SLOT },
+      value: [raw(data)],
+    });
+    const directory = (count: number) => {
+      mocks.multiple
+        .mockResolvedValueOnce(reply(getDirectoryEncoder().encode({ count })))
+        .mockResolvedValueOnce(
+          reply(getMembersEncoder().encode({ owners, page: 0n })),
+        );
+    };
+    const offset = BigInt(n - 5);
+    directory(n + 1);
+    expect(await readContacts(config, session, offset)).toEqual({
+      addresses: peers.slice(-5),
+      next: undefined,
+    });
+    directory(n + 2);
+    const page = await readContacts(config, session, offset);
+    expect(page.next).toBe(BigInt(n + 1));
+    directory(n + 2);
+    expect((await readContacts(config, session, page.next!)).addresses).toEqual(
+      [owner],
+    );
+  },
+);
