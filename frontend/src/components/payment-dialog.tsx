@@ -36,7 +36,7 @@ export function PaymentDialog(props: {
     <Dialog
       open={props.mode !== null}
       onOpenChange={(open) => {
-        if (!open && !props.busy) props.onMode(null);
+        if (!open) props.onMode(null);
       }}
     >
       <DialogContent
@@ -69,7 +69,7 @@ export function PaymentDialog(props: {
         <form
           onSubmit={(event) => {
             event.preventDefault();
-            props.onSubmit();
+            if (!props.disabled) props.onSubmit();
           }}
         >
           <FieldGroup>

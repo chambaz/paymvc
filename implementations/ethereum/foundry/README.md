@@ -54,7 +54,7 @@ The dropdown links every implementation. The local default ports are in the [por
 
 Viem does all chain work: local signing, contract reads, and writes. React Query, in the shared `use-demo.ts` hook, caches the reads. One dashboard read returns the balance and the activity at the same block.
 
-Registration atomically adds directory membership and allocates 100 credits. It cannot repeat. The append-only directory returns at most 50 addresses per contract call, in registration order. The frontend loads five other users at a time. Reads use one block snapshot per page; one extra address read replaces the user's own entry when necessary. There is no indexer, automatic contact creation, or seeded activity.
+Registration atomically adds directory membership and allocates 100 credits. It cannot repeat. The append-only directory returns at most 50 addresses per contract call, in registration order. The frontend loads five other users at a time. Reads use one block snapshot per page; each page reads up to six addresses to skip the wallet itself, including when it comes last. There is no indexer, automatic contact creation, or seeded activity.
 
 Only the caller can send its credits. Only the intended payer can approve or decline a request. Outgoing requests have no response control. There is no owner, upgrade proxy, or privileged debit operation.
 
@@ -175,7 +175,7 @@ The contract tests declare the few Foundry cheatcodes that they use in a small `
 
 `npm run test:networks` checks the production build's network selection and wallet isolation.
 
-The live commands run the shared scenario on the selected public testnet. Each command creates two independent users, A and B, and funds each one from the network's deployer key with 1.5 times the app's funding budget. The deployer journal saves each funding transfer before broadcast, and the next run reconciles it.
+The live commands run the shared scenario on the selected public testnet. Each command creates two independent users, A and B, and funds each one from the network's deployer key with 1.2 times the app's funding budget. The deployer journal saves each funding transfer before broadcast, and the next run reconciles it.
 
 ```sh
 npm run test:live -- --network base
@@ -187,11 +187,11 @@ npm run test:live:browser -- --network base
 
 Each command writes its result to `evidence/NETWORK.json` (for example `evidence/base.json`), in the format of `../../../conformance/evidence.schema.json`. `chain` is the `test:live` result; `browser` has one result per viewport. A command replaces only its own result. If the deployment changed, the command starts a new file. Each result records the commit (`git rev-parse HEAD`), the date, the final balances and activity counts of A and B, and the transaction hashes in scenario order. `npm run check` validates every evidence file.
 
-Run live commands from a clean working tree: if this folder has uncommitted changes outside `evidence/`, the command writes `.local/evidence-NETWORK.json` instead and prints a notice. Commit the evidence file after the run.
+Each chain run creates fresh wallets in `.local/runs/<id>/`. To resume an interrupted run on the same clean revision and deployment, use `RESUME_RUN=<id> npm run test:live`. Local runs and repository changes outside `implementations/*/*/evidence/*.json` keep evidence private.
 
 To test the live commands locally, start `npm run local`, then run `LOCAL=1 npm run test:live` and `LOCAL=1 npm run test:live:browser`. They use Anvil and the running frontend on port 5173, and write `.local/evidence-local.json`.
 
-`LIVE_RUN` selects a fresh named run with new users. `LIVE_PORT` selects another preview port for the browser command. `LIVE_RPC_URL` overrides the RPC for funding and browser requests without changing deployment files or the production build; pass private provider URLs through the environment only. Private sessions and journals stay under `.local`. Evidence never contains keys, signed transactions, browser profiles, or traces.
+`LIVE_PORT` selects another preview port for the browser command. `LIVE_RPC_URL` overrides the RPC for funding and browser requests without changing deployment files or the production build; pass private provider URLs through the environment only. Private sessions and journals stay under `.local`. Evidence never contains keys, signed transactions, browser profiles, or traces.
 
 ## 8. References
 

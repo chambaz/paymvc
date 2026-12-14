@@ -86,6 +86,8 @@ Follow [transaction recovery](recovery.md). Save each signed transaction before 
 
 Add the service, workspace path, destinations, ports and deployment records to `targets.ts`. Add the selector variable to `frontend/src/components/payments-view.tsx` and `Dockerfile`. Then:
 
+- Use `<chain>-<framework>` for the manifest ID. The selector ID names a destination. For example, `ethereum-foundry` serves `ethereum`, `base`, `monad` and `robinhood`.
+- Map public deployment fields to evidence fields in `conformance/inventory.mjs`. Add the native transaction format and ordered steps to `conformance/proof.mjs`.
 - Add your destination to the `switching.spec.ts` browser test in each implementation, and to the destination list in Thruput's selector test (`tests/e2e/payments.spec.ts`).
 - Set the selector variable to your hosted address in the hosting settings of every implementation's site. On Railway, these are service variables. The landing page links each network to its newest implementation with `VITE_<NETWORK>_URL`; add or update it as described in step 8.
 
@@ -118,7 +120,7 @@ The four EVM networks share one browser test port.
 
 ### 7. Record evidence
 
-Run the live tests on the public testnet and commit the evidence file. See [testing](testing.md#evidence).
+For a new implementation without public evidence, set `status` to `development` and `awaitingFirstRun` to `true`. Squash the code PR first. Test the merged commit, then submit the evidence in a separate PR. Remove `awaitingFirstRun` in the next code update. Release verification requires all destinations, including new ones. See [testing](testing.md#evidence).
 
 ### 8. Document
 
@@ -163,7 +165,7 @@ Copy an existing workflow in `.github/workflows/` and change the folder, the `pa
 - [ ] The selector lists the new implementation in every implementation, with a free port.
 - [ ] The README tables, the docs tables, and the landing page list the new implementation.
 - [ ] Browser tests pass at desktop and mobile sizes, in light and dark mode.
-- [ ] The shared scenario passes on the public testnet, and the evidence file is committed.
+- [ ] The manifest identifies a first run or has complete evidence. Public acceptance follows the code merge.
 - [ ] The README has the standard sections and documents each native difference.
 - [ ] `implementation.json` validates against the schema.
 - [ ] CI runs the implementation's checks.

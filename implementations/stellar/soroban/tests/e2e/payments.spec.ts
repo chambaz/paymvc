@@ -4,9 +4,14 @@ import { readFile } from "node:fs/promises";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { Address, Contract, nativeToScVal } from "@stellar/stellar-sdk";
 import { parseDeployment, deploymentKey } from "../../src/chain/config";
-import { accountFor, newSession, type Session } from "../../src/chain/session";
-import { payments } from "../../src/chain/payments";
-import { transact } from "../../src/chain/transactions";
+import {
+  accountFor,
+  newSession,
+  operationId,
+  type Session,
+} from "../../src/chain/session";
+import { payments, readDashboard } from "../../src/chain/payments";
+import { RevertedTransaction, transact } from "../../src/chain/transactions";
 import {
   canonicalScenario,
   type User,
@@ -81,7 +86,7 @@ test("canonical independent-user scenario, external transfer, reload, and reset"
   };
   let failure: unknown;
   try {
-    await canonicalScenario({
+    await canonicalScenario(pages, {
       start: async (user) => {
         owners[user] = await start(pages[user]);
       },
@@ -216,6 +221,51 @@ test("rejected submission retains signed bytes for explicit retry", async ({
   await expect(page.getByTestId("activity-row")).toHaveCount(0);
 });
 
+test("a new writer recovers a landed payment after a lost receipt without sending again", async ({
+  page,
+  context,
+  browser,
+}) => {
+  test.skip(live, "Runs on the local network only.");
+  const other = await browser.newContext();
+  const receiver = await other.newPage();
+  const address = await start(receiver);
+  await start(page);
+  let broadcasts = 0;
+  await context.route("http://127.0.0.1:8000/rpc", async (route) => {
+    const { method } = route.request().postDataJSON();
+    if (method === "sendTransaction") broadcasts++;
+    if (broadcasts && method === "getTransaction") return route.abort();
+    await route.continue();
+  });
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Recipient address").fill(address);
+  await dialog.getByLabel("Amount", { exact: true }).fill("7");
+  await dialog.getByRole("button", { name: "Send credits" }).click();
+  await expect(dialog.getByText(/outcome is unknown/i)).toBeVisible();
+  const takeover = await context.newPage();
+  await takeover.goto("/");
+  await expect(takeover.getByTestId("balance")).toHaveText("93");
+  await expect(
+    takeover.getByRole("button", { name: "Send", exact: true }),
+  ).toBeDisabled();
+  await page.close();
+  await takeover.reload();
+  await takeover
+    .getByRole("button", { name: /Recheck original operation/ })
+    .click();
+  await expect(
+    takeover.getByRole("button", { name: "Send", exact: true }),
+  ).toBeEnabled();
+  await receiver.getByRole("button", { name: "Refresh", exact: true }).click();
+  await expect(receiver.getByTestId("balance")).toHaveText("107");
+  for (const p of [takeover, receiver])
+    await expect(p.getByTestId("activity-row")).toHaveCount(1);
+  expect(broadcasts).toBe(1);
+  await other.close();
+});
+
 test("directory pages omit self and contacts fill the recipient", async ({
   page,
 }) => {
@@ -237,8 +287,37 @@ test("directory pages omit self and contacts fill the recipient", async ({
   const directory = page.getByRole("region", { name: "Your contacts" });
   const contacts = directory.getByRole("button", { name: /^Send to / });
   await expect(contacts).toHaveCount(5);
-  await directory.getByRole("button", { name: "Load more contacts" }).click();
-  await expect.poll(() => contacts.count()).toBeGreaterThan(5);
+  const more = directory.getByRole("button", { name: "Load more contacts" });
+  const selected = await contacts.first().getAttribute("title");
+  const rpc = "http://127.0.0.1:8000/rpc";
+  const recipient = page.getByLabel("Recipient address", { exact: true });
+  let fail = true;
+  await page.route(rpc, async (route) => {
+    const body = route.request().postDataJSON();
+    if (
+      body.method === "simulateTransaction" &&
+      Buffer.from(body.params.transaction, "base64").includes("profiles")
+    ) {
+      if (fail) return route.abort();
+      await expect(recipient).toHaveValue(selected!);
+    }
+    await route.continue();
+  });
+  await more.click();
+  await expect(
+    directory.getByText(/Contacts could not be refreshed/),
+  ).toBeVisible();
+  await expect(contacts).toHaveCount(5);
+  fail = false;
+  await more.click();
+  await contacts.first().click();
+  // The modal hides the dashboard from the accessibility tree.
+  await expect
+    .poll(() => page.locator('button[aria-label^="Send to "]').count())
+    .toBeGreaterThan(5);
+  await expect(recipient).toHaveValue(selected!);
+  await page.keyboard.press("Escape");
+  await expect(contacts.first()).toBeVisible();
   const values = await contacts.evaluateAll((buttons) =>
     buttons.map((button) => button.getAttribute("title")),
   );
@@ -254,7 +333,13 @@ test("accessible dashboard and failed reads retain the last balance", async ({
   page,
 }) => {
   await start(page);
-  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    await expect(
+      page.getByRole("button", { name: "Dark mode" }),
+    ).toHaveAttribute("aria-pressed", String(colorScheme === "dark"));
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  }
   await page.route("http://127.0.0.1:8000/rpc", (route) => route.abort());
   await page.getByRole("button", { name: "Refresh", exact: true }).click();
   await expect(page.getByText("Balance may be out of date")).toBeVisible();
@@ -328,6 +413,91 @@ test("a check that fails before signing keeps the form editable", async ({
   await expect(page.getByTestId("balance")).toHaveText("93");
   await other.close();
 });
+
+for (const shared of [false, true]) {
+  test(`concurrent sends to ${shared ? "a shared recipient" : "disjoint pairs"} settle once per key`, async () => {
+    test.skip(live, "Runs on the local network only.");
+    const c = await config();
+    const wallets = Array.from({ length: shared ? 3 : 4 }, () => newSession(c));
+    const addresses = wallets.map((s) => accountFor(s).address);
+    const client = (s: Session, persist = () => {}) =>
+      payments(c, s, persist, () => {});
+    for (const wallet of wallets) {
+      const response = await fetch(
+        `${c.faucetUrl}?addr=${accountFor(wallet).address}`,
+      );
+      expect(response.ok).toBe(true);
+      await client(wallet).setup();
+    }
+    const sends = [7, 11].map((amount, i) => ({
+      action: "send" as const,
+      amount: String(amount),
+      id: "",
+      operation: operationId(),
+      recipient: addresses[shared ? 2 : i + 2]!,
+    }));
+    // Pause both writers at the save boundary. Both simulations then use the
+    // same activity counters, independent of local ledger close timing.
+    const paused = new Error("Saved before broadcast");
+    for (const [i, intent] of sends.entries()) {
+      await expect(
+        client(wallets[i]!, () => {
+          wallets[i] = structuredClone(wallets[i]!);
+          throw paused;
+        }).execute(intent),
+      ).rejects.toBe(paused);
+      expect(wallets[i]!.journal[intent.operation]?.confirmed).toBe(false);
+    }
+    const submit = (i: number) => client(wallets[i]!).execute(sends[i]!);
+    const outcomes = await Promise.allSettled([submit(0), submit(1)]);
+    const failed = outcomes.findIndex((result) => result.status === "rejected");
+    expect(
+      outcomes.filter((result) => result.status === "rejected"),
+    ).toHaveLength(shared ? 1 : 0);
+    const rows = sends.map((intent, i) => ({
+      from: addresses[i],
+      to: intent.recipient,
+      operation: intent.operation,
+      id: `${addresses[i]}:${intent.operation}`,
+      amount: BigInt(intent.amount),
+      kind: "Transfer",
+      state: "Paid",
+    }));
+    async function verify(order: number[]) {
+      for (const [i, wallet] of wallets.entries()) {
+        const entries = order
+          .map((index) => rows[index]!)
+          .filter(
+            (row) => row.from === addresses[i] || row.to === addresses[i],
+          );
+        const balance = entries.reduce(
+          (sum, row) =>
+            sum + (row.from === addresses[i] ? -row.amount : row.amount),
+          100n,
+        );
+        expect(await readDashboard(c, wallet)).toEqual({
+          balance,
+          count: BigInt(entries.length),
+          entries,
+        });
+      }
+    }
+    if (shared) {
+      const loser = outcomes[failed]!;
+      if (loser.status !== "rejected") throw new Error("Expected a conflict");
+      expect(loser.reason).toBeInstanceOf(RevertedTransaction);
+      expect(loser.reason.message).toContain(
+        "Another transaction changed the same data first",
+      );
+      expect(
+        wallets[failed]!.journal[sends[failed]!.operation],
+      ).toBeUndefined();
+      await verify([1 - failed]);
+      await submit(failed);
+      await verify([failed, 1 - failed]);
+    } else await verify([0, 1]);
+  });
+}
 
 // Simulation fixes each transaction's footprint. A registration writes the
 // directory slot that the counter names, so of two registrations simulated

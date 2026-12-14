@@ -25,7 +25,7 @@ test("canonical scenario on the live network", async ({
   );
   let failure: unknown;
   try {
-    await canonicalScenario(driver);
+    await canonicalScenario(pages, driver);
   } catch (error) {
     failure = error;
     throw error;

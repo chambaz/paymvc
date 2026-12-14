@@ -1,3 +1,4 @@
+import "../../../conformance/live-run";
 import { defineConfig } from "@playwright/test";
 import { network, networkId } from "./scripts/network";
 
@@ -29,7 +30,7 @@ export default defineConfig({
   webServer: local
     ? undefined
     : {
-        command: `npm run preview -- --port ${port} --strictPort`,
+        command: `npm run build && npm run preview -- --port ${port} --strictPort`,
         url: `http://127.0.0.1:${port}`,
         reuseExistingServer: false,
         timeout: 180000,

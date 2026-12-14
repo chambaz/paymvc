@@ -2,7 +2,7 @@
 
 Every implementation shows the same interface. Edit the shared view in `frontend/src/components/`. This page describes what the interface shows and why, so that you can check your implementation and review changes.
 
-![Dashboard, desktop](../implementations/ethereum/foundry/tests/visual/reference.spec.ts-snapshots/v2-dashboard-desktop-linux.png)
+![Dashboard, desktop](../frontend/tests/visual/reference.spec.ts-snapshots/v2-dashboard-desktop-linux.png)
 
 ## Visual style
 
@@ -21,7 +21,7 @@ Every implementation shows the same interface. Edit the shared view in `frontend
 
 ## Setup
 
-![Funding, desktop](../implementations/ethereum/foundry/tests/visual/reference.spec.ts-snapshots/v2-funding-desktop-linux.png)
+![Funding, desktop](../frontend/tests/visual/reference.spec.ts-snapshots/v2-funding-desktop-linux.png)
 
 1. **Create demo wallet** saves one disposable wallet. It sends no transactions.
 2. The funding screen shows the full address once, with a copy button, the estimated native-token budget, and a faucet link.
@@ -54,7 +54,7 @@ Show short, named progress messages during setup. Native preparation steps (for 
 
 ## Payment dialog
 
-![Send dialog, dark mode](../implementations/ethereum/foundry/tests/visual/reference.spec.ts-snapshots/v2-send-dark-desktop-linux.png)
+![Send dialog, dark mode](../frontend/tests/visual/reference.spec.ts-snapshots/v2-send-dark-desktop-linux.png)
 
 - One dialog for both actions, with a **Send** / **Request** toggle.
 - **Recipient address** and **Amount** fields. Contact buttons fill the address. There is no dropdown and no contact list in the dialog.
@@ -76,7 +76,7 @@ The dialog, selected request or dashboard shows the recovery controls in one pla
 | Stale read          | "Balance may be out of date". The last balance stays visible. |
 | Read-only tab       | "Read-only tab". Another tab owns the session.                |
 
-**Recheck original operation** checks the saved transaction and never signs a new one. **Retry** shows when no transaction is saved, so the next attempt is signed new. **Dismiss failed operation** shows only when no saved transaction can still land.
+**Recheck original operation** checks the same operation and payment details. It can rebroadcast the saved transaction. **Retry** shows when no transaction is saved, so the next attempt is signed new. **Dismiss failed operation** shows only when no saved transaction can still land.
 
 ## Reset
 

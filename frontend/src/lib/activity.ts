@@ -3,10 +3,17 @@ type Snapshot<T> = {
   count: bigint;
   entries: T[];
   balance: bigint;
+  canReorganize?: boolean;
   isCanonical?: () => Promise<boolean>;
 };
-type History<T> = Snapshot<T> & { nextCheck?: bigint; catchUpTo?: bigint };
+type History<T> = Snapshot<T> & {
+  nextCheck?: bigint;
+  catchUpTo?: bigint;
+  requested?: number;
+};
 const pageSize = 50;
+// Keep a small overlap for arrivals. Only Load more can grow the budget.
+const arrivalBuffer = 4 * pageSize;
 
 /** Read the head on every refresh. Revisit at most one old request page per poll. */
 export async function refreshActivity<T extends { id: string }>(
@@ -17,7 +24,14 @@ export async function refreshActivity<T extends { id: string }>(
   resolvedId?: string,
 ): Promise<History<T>> {
   const head = await read();
-  if (!previous || head.count < previous.count) return head;
+  if (!previous) return head;
+  if (head.count < previous.count) {
+    if (previous.isCanonical && !(await previous.isCanonical())) return head;
+    throw new Error("Activity is behind the last read. Refresh to try again.");
+  }
+  const requested = (previous.requested ?? pageSize) + (more ? pageSize : 0);
+  const capacity = requested + arrivalBuffer;
+  const floor = head.count - BigInt(capacity);
   const entries = [...head.entries];
   let before = head.count - BigInt(entries.length);
   const oldest = previous.count - BigInt(previous.entries.length);
@@ -34,8 +48,10 @@ export async function refreshActivity<T extends { id: string }>(
   }
   // Don't block the current balance on an arbitrarily long offline interval.
   // Restore the loaded range in bounded batches on subsequent refreshes.
-  const goal = previous.catchUpTo ?? oldest;
-  if (head.count - previous.count >= 200n) return { ...head, catchUpTo: goal };
+  const target = previous.catchUpTo ?? oldest;
+  const goal = target > floor ? target : floor;
+  if (head.count - previous.count >= BigInt(arrivalBuffer))
+    return { ...head, requested, catchUpTo: goal };
   while (before >= previous.count && before > 0n && previous.entries.length) {
     const gap = await page(before);
     entries.push(...gap);
@@ -84,9 +100,22 @@ export async function refreshActivity<T extends { id: string }>(
     entries.push(...older);
     before -= BigInt(older.length);
   }
+  // A lagging node may report the same count but an older request state.
+  if (!head.canReorganize && !head.isCanonical) {
+    const arrivals = Number(head.count - previous.count);
+    for (let i = arrivals; i < entries.length; i++) {
+      const prior = previous.entries[i - arrivals];
+      const row = entries[i]!;
+      if (prior?.id === row.id && !needsCheck(prior) && needsCheck(row))
+        throw new Error(
+          "Activity is behind the last read. Refresh to try again.",
+        );
+    }
+  }
   return {
     ...head,
-    entries,
+    entries: entries.slice(0, capacity),
+    requested,
     nextCheck,
     catchUpTo: before > goal ? goal : undefined,
   };

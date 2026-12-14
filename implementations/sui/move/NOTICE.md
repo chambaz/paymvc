@@ -4,7 +4,7 @@ PayMVC is released under the MIT License in `LICENSE`. It includes code adapted 
 
 ## shadcn/ui
 
-The components in `src/components/ui/` of each implementation are adapted from the shadcn/ui registry: https://github.com/shadcn-ui/ui
+The components in `frontend/src/components/ui/` are adapted from the shadcn/ui registry: https://github.com/shadcn-ui/ui
 
 MIT License
 

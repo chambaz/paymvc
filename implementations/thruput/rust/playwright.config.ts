@@ -1,3 +1,4 @@
+import "../../../conformance/live-run";
 import { defineConfig } from "@playwright/test";
 
 // The default suite starts `npm run local`: a fresh local node, deployment,

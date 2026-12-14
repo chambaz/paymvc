@@ -1,3 +1,4 @@
+import { verifySource } from "../../../../conformance/live-run";
 import { validateEvidence } from "../../../../conformance/validate";
 import { execFileSync } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -9,6 +10,8 @@ import { readApp, readToken } from "../src/chain/payments";
 
 export type Viewport = "desktop" | "mobile";
 type Run = {
+  network: string;
+  deployment: Record<string, string>;
   revision: string;
   date: string;
   viewport?: Viewport;
@@ -125,7 +128,10 @@ export async function recordEvidence(
     a.count === 4n &&
     b.count === 4n &&
     hashes.length === steps.length;
+  const deployment = { contract: c.contract, token: c.token };
   const run: Run = {
+    network: c.network,
+    deployment,
     revision: git("rev-parse", "HEAD"),
     date: new Date().toISOString(),
     ...(options.viewport && { viewport: options.viewport }),
@@ -142,7 +148,6 @@ export async function recordEvidence(
   };
 
   const manifest = JSON.parse(await readFile("implementation.json", "utf8"));
-  const deployment = { contract: c.contract, token: c.token };
   const local = c.network === "localnet";
   const path =
     local || dirty()
@@ -171,6 +176,7 @@ export async function recordEvidence(
     ].sort((x, y) => x.viewport!.localeCompare(y.viewport!));
   else evidence.chain = run;
 
+  verifySource();
   validateEvidence(evidence);
   await mkdir(path.slice(0, path.lastIndexOf("/")), { recursive: true });
   await writeFile(path, `${JSON.stringify(evidence, null, 2)}\n`);

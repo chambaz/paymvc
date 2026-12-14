@@ -1,3 +1,4 @@
+import { verifySource } from "../../../../conformance/live-run";
 import { validateEvidence } from "../../../../conformance/validate";
 import { execFileSync } from "node:child_process";
 import {
@@ -9,10 +10,12 @@ import {
 } from "node:fs";
 import { dirname } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import type { Deployment } from "../src/chain/config";
+import { type Deployment, server } from "../src/chain/config";
 
 export type Viewport = "desktop" | "mobile";
 export interface Run {
+  network: string;
+  deployment: Record<string, string>;
   revision: string;
   date: string;
   result: "passed" | "failed";
@@ -29,7 +32,7 @@ export interface Evidence {
   chain?: Run;
   browser?: (Run & { viewport: Viewport })[];
 }
-export type Result = Omit<Run, "revision" | "date">;
+export type Result = Omit<Run, "network" | "deployment" | "revision" | "date">;
 
 const read = (path: string) => JSON.parse(readFileSync(path, "utf8"));
 
@@ -51,15 +54,28 @@ function git(...args: string[]) {
 
 /**
  * Records one run in `evidence/<network>.json`. Other sections stay when the
- * deployment is the same. A local chain or uncommitted changes in this
- * implementation write `.local/evidence-<network>.json` instead.
+ * deployment is the same. A local chain or uncommitted changes in the
+ * repository write `.local/evidence-<network>.json` instead.
  */
-export function writeEvidence(
+export async function writeEvidence(
   c: Deployment,
   local: boolean,
   result: Result,
   viewport?: Viewport,
 ) {
+  if (result.result === "passed") {
+    for (const { step, hash } of result.transactions) {
+      const receipt = await server(c).getTransactionByHash({
+        transactionHash: hash,
+      });
+      if (
+        receipt.type !== "user_transaction" ||
+        !receipt.success ||
+        receipt.hash !== hash
+      )
+        throw new Error(`Unverified receipt for ${step}.`);
+    }
+  }
   const manifest = read("implementation.json");
   // Earlier runs update `evidence/`, so those changes do not make the tree dirty.
   const dirty =
@@ -87,6 +103,8 @@ export function writeEvidence(
         };
   evidence.specVersion = manifest.specVersion;
   const run: Run = {
+    network: c.network,
+    deployment,
     revision: git("rev-parse", "HEAD"),
     date: new Date().toISOString(),
     ...result,
@@ -99,6 +117,7 @@ export function writeEvidence(
       { ...run, viewport },
     ].sort((x, y) => x.viewport.localeCompare(y.viewport));
   } else evidence.chain = run;
+  verifySource();
   validateEvidence(evidence, path);
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(`${path}.tmp`, JSON.stringify(evidence, null, 2) + "\n");

@@ -22,7 +22,7 @@ export function App({ config }: { config: Deployment }) {
   const rows: Row[] = (demo.dashboard.data?.entries ?? []).map((entry) => {
     const isFromVisitor = sameAddress(entry.from, visitor);
     const counterparty = isFromVisitor ? entry.to : entry.from;
-    const state = requestState(entry);
+    const state = demo.verified[entry.id] ?? requestState(entry);
     const request = state !== null;
     return {
       id: entry.id,
@@ -63,12 +63,7 @@ export function App({ config }: { config: Deployment }) {
       error={validation || demo.error}
       stale={demo.dashboard.isError}
       operation={demo.operation}
-      pendingRequestId={
-        session?.intent &&
-        ["approve", "decline"].includes(session.intent.action)
-          ? session.intent.id
-          : undefined
-      }
+      saved={session?.intent ?? undefined}
       hasMore={Boolean(
         demo.dashboard.data && BigInt(rows.length) < demo.dashboard.data.count,
       )}

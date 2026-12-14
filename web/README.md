@@ -39,11 +39,11 @@ Hosted builds set every variable to the network's subdomain, for example `https:
 
 On Railway, Caddy serves the build with `Caddyfile.template`: Railpack's default Node template, a permanent redirect from `paymvc.com` to `www.paymvc.com`, and these headers:
 
-- A Content Security Policy. It allows only this site's scripts, fonts, and images, and this site's styles plus inline styles, which UI libraries set at runtime. It blocks frames, plugins, and form posts. `connect-src` lists the hosts the app may call, and `node conformance/verify.mjs` checks that it includes every deployment's `rpcUrl`.
+- A Content Security Policy. It allows only this site's scripts, fonts, and images, and this site's styles plus inline styles, which UI libraries set at runtime. It blocks frames, plugins, and form posts. The landing page does not require an RPC connection.
 - HSTS, `Referrer-Policy: no-referrer`, a `Permissions-Policy` that turns off device APIs, `Cross-Origin-Opener-Policy: same-origin`, and `nosniff`.
 - `Cache-Control`: hashed files in `/assets/` are cached for a year. Every other file, including the page and the deployment record, is checked on each load. A missing file in `/assets/` returns 404, not the page, so a browser never caches the page under an asset's name.
 
-Each implementation has a copy of this file. The copies differ only in `connect-src`, which lists the RPC hosts that the implementation calls. `node conformance/verify.mjs` checks this.
+Each implementation has a copy of this file. The copies differ only in `connect-src`, which lists the RPC hosts that the implementation calls. From the repository root, `node conformance/verify.mjs` checks each implementation against its own deployment records.
 
 To open the local demo, start the EVM implementation too. See [`implementations/ethereum/foundry`](../implementations/ethereum/foundry/README.md).
 

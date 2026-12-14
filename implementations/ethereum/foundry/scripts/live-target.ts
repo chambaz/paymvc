@@ -36,10 +36,19 @@ export const config = parseDeployment(
   ),
 );
 if (!local && process.env.LIVE_RPC_URL) {
-  const url = new URL(process.env.LIVE_RPC_URL);
-  if (url.protocol !== "https:")
+  const url = URL.parse(process.env.LIVE_RPC_URL);
+  if (url?.protocol !== "https:")
     throw new Error("LIVE_RPC_URL must use HTTPS.");
-  config.rpcUrl = url.href;
+  // Keep provider credentials out of Viem's request metadata and the browser.
+  config.fetchFn = async (_, init) => {
+    try {
+      const response = await fetch(url, { ...init, redirect: "error" });
+      if (response.ok) return response;
+    } catch {
+      // Fetch errors can include the private URL.
+    }
+    throw new Error("Private RPC request failed.");
+  };
 }
 if (config.chainId !== (local ? foundry.id : network.chain.id))
   throw new Error("The deployment does not match the selected network.");
@@ -53,9 +62,9 @@ export function saveSession(path: string, session: Session) {
 }
 
 // One scenario user signs five transactions: registration and four PayMVC or token calls.
-// Fund 1.5x the app's budget: fees can rise between funding and registration.
+// Fund 1.2x the app's budget: fees can rise between funding and registration.
 export async function scenarioBudget(address: Address) {
-  return ((await fundingBudget(config, address)).required * 3n) / 2n;
+  return ((await fundingBudget(config, address)).required * 6n) / 5n;
 }
 
 /**
@@ -81,7 +90,17 @@ export async function fund(address: Address, amount: bigint) {
   const persist = () => saveSession(path, session);
   for (const [label, record] of Object.entries(session.journal))
     if (!record.confirmed)
-      await transact(config, session, persist, () => {}, label, zeroAddress);
+      await transact(
+        config,
+        session,
+        persist,
+        () => {},
+        label,
+        zeroAddress,
+        "0x",
+        0n,
+        { allowReprice: true },
+      );
   const balance = await publicClient(config).getBalance({ address });
   if (balance >= amount) return;
   await transact(

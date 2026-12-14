@@ -2,7 +2,9 @@
 
 All implementations have the same behavior. This page shows where each concept lives and what each platform does differently.
 
-To read one implementation, start with [`frontend/src/app.tsx`](../frontend/src/app.tsx), follow [`frontend/src/hooks/use-demo.ts`](../frontend/src/hooks/use-demo.ts) into `src/chain/payments.ts`, then read the contract. `src/chain/transactions.ts` shows signing and recovery. `src/components/` is the interface and contains no chain code.
+Start at [`frontend/src/app.tsx`](../frontend/src/app.tsx). Follow a click through [`use-demo.ts`](../frontend/src/hooks/use-demo.ts) into the selected implementation's `src/chain/payments.ts`. Read `src/chain/transactions.ts` for signing and recovery, then check how the contract applies the payment. The shared interface lives in `frontend/src/components/`.
+
+The manifest ID names the implementation. The selector ID names the destination. For example, `ethereum-foundry` serves `ethereum`, `base`, `monad` and `robinhood`. See [targets.ts](../targets.ts) for the full mapping and [recovery](recovery.md) for confirmation thresholds.
 
 ## Where to look
 

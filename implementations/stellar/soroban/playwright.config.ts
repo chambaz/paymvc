@@ -1,3 +1,4 @@
+import "../../../conformance/live-run";
 import { defineConfig, devices } from "@playwright/test";
 // LIVE=1 uses Testnet; add LOCAL=1 to run the live command on the local network.
 const testnet = process.env.LIVE === "1" && process.env.LOCAL !== "1";
@@ -16,10 +17,20 @@ export default defineConfig({
     screenshot: "only-on-failure",
   },
   projects: [
-    { name: "desktop", use: { ...devices["Desktop Chrome"] } },
+    {
+      name: "desktop",
+      use: {
+        ...devices["Desktop Chrome"],
+        viewport: { width: 1440, height: 1000 },
+      },
+    },
     {
       name: "mobile",
-      use: { ...devices["Pixel 7"], defaultBrowserType: "chromium" },
+      use: {
+        ...devices["Pixel 7"],
+        viewport: { width: 390, height: 844 },
+        defaultBrowserType: "chromium",
+      },
     },
   ],
   // The `npm run local` launcher starts a fresh local network, deploys to it,

@@ -64,7 +64,7 @@ Every implementation uses these names. Move uses numbered constants with the sam
 | `NotRegistered`       | A participant is not registered                                     |
 | `InvalidParticipants` | Sender and recipient are the same account                           |
 | `InvalidAmount`       | The amount is not a whole number from 1 to 1,000,000                |
-| `InvalidOperation`    | The operation ID is not 32 nonzero bytes                            |
+| `InvalidOperation`    | The operation ID is not 32 bytes or is all zeros                    |
 | `OperationUsed`       | The sender already used this operation ID                           |
 | `NotFound`            | No entry has this sender and operation ID                           |
 | `Unauthorized`        | The caller is not the intended payer                                |

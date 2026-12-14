@@ -1,3 +1,4 @@
+import "../../../conformance/live-run";
 import { defineConfig } from "@playwright/test";
 import { local } from "./scripts/live-network";
 

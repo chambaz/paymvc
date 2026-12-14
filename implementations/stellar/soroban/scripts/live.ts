@@ -1,4 +1,5 @@
-import { mkdir, readFile } from "node:fs/promises";
+import { beginRun } from "../../../../conformance/live-run";
+import { readFile } from "node:fs/promises";
 import { writeFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { Address, Contract, nativeToScVal } from "@stellar/stellar-sdk";
@@ -23,10 +24,8 @@ const c = parseDeployment(
     ),
   ),
 );
-const name = process.env.LIVE_RUN ?? "default";
-if (!/^[a-zA-Z0-9_-]+$/.test(name)) throw new Error("Invalid LIVE_RUN name.");
-const directory = `.local/live-v2-${c.network}-${c.contract}-${name}`;
-await mkdir(directory, { recursive: true, mode: 0o700 });
+const live = beginRun(deploymentKey(c));
+const directory = live.dir;
 async function user(label: string) {
   const path = `${directory}/${label}.json`;
   let session: Session;
@@ -128,6 +127,7 @@ try {
 }
 const run = await recordEvidence(c, users);
 if (run.result !== "passed") throw new Error(run.failure);
+live.finish();
 console.log(
   "Independent-user chain scenario passed: 85/115 credits, four records each.",
 );

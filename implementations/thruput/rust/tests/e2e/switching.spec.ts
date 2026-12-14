@@ -30,6 +30,9 @@ for (const [network, destination] of [
       .getByLabel("Implementation", { exact: true })
       .selectOption(network);
     await expect(page).toHaveURL(destination);
+    await expect(
+      page.getByRole("heading", { name: `${network} destination` }),
+    ).toBeVisible();
     await page.goto(original);
     await expect(page.getByTestId("funding-address")).toHaveText(address);
   });

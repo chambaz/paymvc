@@ -6,6 +6,7 @@ import { parseDeployment, deploymentKey } from "../../src/chain/config";
 import {
   ALLOWANCE_GAS,
   CALL_GAS,
+  entryId,
   payments,
   readDashboard,
   verifyDeployment,
@@ -147,7 +148,7 @@ test("canonical independent-user scenario, external transfer, reload, and reset"
   let pending = "";
   let failure: unknown;
   try {
-    await canonicalScenario({
+    await canonicalScenario(pages, {
       start: async (user) => {
         const page = pages[user];
         await page.goto("/");
@@ -255,7 +256,7 @@ test("canonical independent-user scenario, external transfer, reload, and reset"
         readDashboard(c, { ...sessions.a, stateHeight: height }),
         readDashboard(c, { ...sessions.b, stateHeight: height }),
       ]);
-      writeEvidence(
+      await writeEvidence(
         c,
         !live,
         {
@@ -383,7 +384,47 @@ test.describe("local failure paths", () => {
     await page.unrouteAll({ behavior: "wait" });
   });
 
-  test("directory pages omit self and contacts fill the recipient", async ({
+  test("reload after registration was sent recovers the original wallet and allocation", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    await page
+      .getByRole("button", { name: "Create demo wallet", exact: true })
+      .click();
+    const address = await page.getByTestId("funding-address").innerText();
+    await fundAddress(address);
+    let submissions = 0;
+    let accepted = false;
+    await page.route(c.rpcUrl, async (route) => {
+      if (!route.request().postData()?.includes('"sendTransaction"'))
+        return route.continue();
+      submissions++;
+      const response = await route.fetch();
+      accepted =
+        response.ok() &&
+        !JSON.stringify(await response.json()).includes('"error"');
+      await route.abort("failed");
+    });
+    await page.getByRole("button", { name: "Start demo", exact: true }).click();
+    await expect.poll(() => accepted).toBe(true);
+    const registration = () =>
+      page.evaluate((key) => {
+        const record = JSON.parse(localStorage.getItem(key)!).journal
+          .registration;
+        return { hash: record.hash, confirmed: record.confirmed };
+      }, deploymentKey(c));
+    const original = await registration();
+    expect(original.confirmed).toBe(false);
+    await page.reload();
+    await expect(page.getByTestId("funding-address")).toHaveText(address);
+    await page.getByRole("button", { name: "Start demo", exact: true }).click();
+    await expect(page.getByTestId("balance")).toHaveText("100");
+    expect(await registration()).toEqual({ ...original, confirmed: true });
+    expect(submissions).toBe(1);
+    await expect(page.getByTestId("activity-row")).toHaveCount(0);
+  });
+
+  test("directory pages recover after failure, omit self and fill the recipient", async ({
     page,
   }) => {
     for (let i = 0; i < 7; i++) await registeredContact();
@@ -391,8 +432,17 @@ test.describe("local failure paths", () => {
     const directory = page.getByRole("region", { name: "Your contacts" });
     const contacts = directory.getByRole("button", { name: /^Send to / });
     await expect(contacts).toHaveCount(5);
+    const first = await contacts.allTextContents();
+    await page.route(c.rpcUrl, (route) => route.abort("failed"));
+    await directory.getByRole("button", { name: "Load more contacts" }).click();
+    await expect(directory.getByRole("alert")).toContainText(
+      "Contacts could not be refreshed",
+    );
+    expect(await contacts.allTextContents()).toEqual(first);
+    await page.unrouteAll({ behavior: "wait" });
     await directory.getByRole("button", { name: "Load more contacts" }).click();
     await expect.poll(() => contacts.count()).toBeGreaterThan(5);
+    await expect(directory.getByRole("alert")).toHaveCount(0);
     const values = await contacts.evaluateAll((buttons) =>
       buttons.map((button) => button.getAttribute("title")),
     );
@@ -468,26 +518,48 @@ test.describe("local failure paths", () => {
     };
     await Promise.all(wallets.map((wallet) => wallet.app.setup()));
     const [recipient, ...payers] = wallets;
-    const labels = await Promise.all(
+    const to = recipient!.address;
+    const rows = await Promise.all(
       payers.map(async (payer) => {
+        const from = payer.address;
         const operation = operationId();
         await payer.app.execute({
           action: "send",
-          recipient: recipient!.address,
+          recipient: to,
           amount: "1",
           id: "",
           operation,
         });
-        return payer.s.journal[`${operation}:send`]!;
+        return {
+          id: entryId(from, operation),
+          from,
+          to,
+          operation,
+          amount: 1n,
+          kind: 0,
+          state: 1,
+        };
       }),
     );
     // Each payment wrote the recipient's history, so each landed in its own block.
-    const heights = labels.map((record) => record.blockHeight);
+    const heights = payers.map(
+      (payer, index) =>
+        payer.s.journal[`${rows[index]!.operation}:send`]!.blockHeight,
+    );
     expect(new Set(heights).size).toBe(payers.length);
     const dashboard = await readDashboard(c, recipient!.s);
     expect(dashboard.balance).toBe(103n);
     expect(dashboard.count).toBe(3n);
     client.sendTransaction = original;
+    expect(dashboard.entries).toHaveLength(rows.length);
+    expect(dashboard.entries).toEqual(expect.arrayContaining(rows));
+    for (const [index, payer] of payers.entries()) {
+      expect(await readDashboard(c, payer.s)).toEqual({
+        balance: 99n,
+        count: 1n,
+        entries: [rows[index]],
+      });
+    }
     // Seven transactions, and at least one was excluded and sent again.
     expect(sends).toBeGreaterThan(wallets.length + payers.length);
   });

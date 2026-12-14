@@ -9,7 +9,6 @@ import {
   type Address,
   type Hex,
 } from "viem";
-import { network } from "../../scripts/network";
 import { liveDirectory } from "../../scripts/live-directory";
 import {
   config,
@@ -26,7 +25,7 @@ import {
 } from "../../scripts/evidence";
 import { deploymentKey } from "../../src/chain/config";
 import { accountFor, type Session } from "../../src/chain/session";
-import { transact } from "../../src/chain/transactions";
+import { minedHash, transact } from "../../src/chain/transactions";
 import {
   canonicalScenario,
   type User,
@@ -68,10 +67,9 @@ test("public canonical scenario, external balance, reload, and reset", async ({
         if (call?.method === "eth_sendRawTransaction" && call.params?.[0])
           broadcasts[user].push(keccak256(call.params[0]));
     });
-  const record = (user: User, step: string) => {
-    for (const hash of broadcasts[user].splice(0))
-      if (!steps.some((saved) => saved.hash === hash))
-        steps.push({ step: `${user} ${step}`, hash });
+  const record = async (user: User, step: string) => {
+    const hash = await minedHash(config, broadcasts[user].splice(0));
+    steps.push({ step: `${user} ${step}`, hash });
   };
   // Keep each browser wallet's journal so that an interrupted run can be reconciled.
   const keep = async (user: User) => {
@@ -88,14 +86,25 @@ test("public canonical scenario, external balance, reload, and reset", async ({
       .click();
   };
   try {
-    if (process.env.LIVE_RPC_URL && !local) {
+    const privateRpc = config.fetchFn;
+    if (privateRpc && !local) {
       for (const context of Object.values(contexts)) {
-        await context.route(`**/deployments/${network.deployment}`, (route) =>
-          route.fulfill({ json: config }),
-        );
+        await context.route(new URL(config.rpcUrl).href, async (route) => {
+          const response = await privateRpc(config.rpcUrl, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: route.request().postData(),
+            signal: AbortSignal.timeout(15_000),
+          }).catch(() => null);
+          if (!response) return route.abort();
+          await route.fulfill({
+            contentType: "application/json",
+            body: await response.text(),
+          });
+        });
       }
     }
-    await canonicalScenario({
+    await canonicalScenario(pages, {
       start: async (user) => {
         await pages[user].goto(baseURL);
         await pages[user]
@@ -133,7 +142,7 @@ test("public canonical scenario, external balance, reload, and reset", async ({
           await ((await recheck.isVisible()) ? recheck : startDemo).click();
         }
         await expect(balance).toHaveText("100");
-        record(user, "register");
+        await record(user, "register");
       },
       payment: async (user, action, amount) => {
         const page = pages[user];
@@ -152,7 +161,7 @@ test("public canonical scenario, external balance, reload, and reset", async ({
           .click();
         await expect(dialog).not.toBeVisible();
         if (action === "Request") requested = amount;
-        record(user, `${action.toLowerCase()} ${amount}`);
+        await record(user, `${action.toLowerCase()} ${amount}`);
       },
       resolve: async (user, action) => {
         await refresh(user);
@@ -162,7 +171,7 @@ test("public canonical scenario, external balance, reload, and reset", async ({
         await expect(
           pages[user].getByRole("button", { name: action, exact: true }),
         ).toHaveCount(0);
-        record(user, `${action.toLowerCase()} ${requested}`);
+        await record(user, `${action.toLowerCase()} ${requested}`);
       },
       expectState: async (user, balance, count) => {
         await refresh(user);
@@ -215,7 +224,7 @@ test("public canonical scenario, external balance, reload, and reset", async ({
         );
       },
     });
-    writeEvidence(
+    await writeEvidence(
       target,
       {
         balances: { a: observed.a.balance, b: observed.b.balance },
