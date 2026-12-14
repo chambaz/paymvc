@@ -14,7 +14,12 @@
       "type": "object",
       "additionalProperties": { "type": "string" }
     },
-    "chain": { "$ref": "#/definitions/run" },
+    "chain": {
+      "allOf": [
+        { "$ref": "#/definitions/run" },
+        { "type": "object", "properties": { "viewport": false } }
+      ]
+    },
     "browser": {
       "type": "array",
       "items": {
