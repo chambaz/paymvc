@@ -4,7 +4,7 @@ This guide explains how to add PayMVC for a new chain or framework. Read the [sp
 
 ## What an implementation is
 
-An implementation is one self-contained folder:
+An implementation is one private npm workspace:
 
 ```text
 implementations/<chain>/<framework>/
@@ -18,7 +18,7 @@ For example, `implementations/solana/anchor`. The folder contains everything for
 - unit, browser, and live-testnet tests
 - a README and an `implementation.json` manifest
 
-A developer must be able to copy the folder out of the repository, then install, run, test, build, and deploy it. Do not import code from another implementation. Do not use symlinks or scripts that call into sibling folders. The one exception is `npm run test:conformance`: it compares the folder with the shared files, so it runs only inside the repository.
+Use `npm ci` at the repository root. Commit changes to the root lockfile. Do not import code from another implementation.
 
 If a new network uses the same execution model as an existing implementation, add a network configuration instead of a new folder. For example, Base, Monad, and Robinhood Chain are network configurations in `implementations/ethereum/foundry/src/networks/`.
 
@@ -165,7 +165,7 @@ Copy an existing workflow in `.github/workflows/` and change the folder, the `pa
 
 ## Pull request checklist
 
-- [ ] The folder runs, tests, builds, and deploys after you copy it out of the repository.
+- [ ] A clean root `npm ci` lets you build the workspace with Node alone.
 - [ ] Shared files are unchanged, or changed in every implementation.
 - [ ] The contract meets [contract requirements](contract-interface.md), with tests for authorization and failure paths.
 - [ ] The frontend uses the same module layout and exports.

@@ -6,7 +6,7 @@
   "status": "preview",
   "frontend": "src",
   "commands": {
-    "install": "npm ci",
+    "install": "npm --prefix ../../.. ci",
     "dev": "npm run dev",
     "build": "npm run build",
     "test": "npm test",

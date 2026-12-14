@@ -7,7 +7,7 @@ PayMVC on Aptos Testnet uses one disposable wallet per user. Toolchain: Aptos CL
 Run from this directory, including when copied outside the repository:
 
 ```sh
-npm ci
+npm --prefix ../../.. ci
 npx playwright install chromium
 npm run local
 ```

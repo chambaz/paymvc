@@ -17,10 +17,6 @@ for (const id of [
   if (new URL(process.env[key]).protocol !== "https:")
     throw new Error(`${key} must be an HTTPS URL.`);
 }
-execFileSync("npm", ["ci", "--include=dev", "--no-audit", "--no-fund"], {
-  cwd,
-  stdio: "inherit",
-});
 execFileSync("npm", ["run", "build"], { cwd, stdio: "inherit" });
 cpSync(`${cwd}/dist`, "dist", {
   recursive: true,

@@ -1,7 +1,9 @@
 **
+!.npmrc
 !package.json
 !package-lock.json
 !build-site.mjs
+!vitest.config.ts
 !targets.ts
 !conformance/**
 !frontend/**

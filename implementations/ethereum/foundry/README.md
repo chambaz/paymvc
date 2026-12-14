@@ -7,7 +7,7 @@ A standalone payments demo with Solidity, React, TypeScript, and Viem. Ethereum,
 Requirements: Node 24.21.0, npm, and Foundry 1.7.1. Run commands from this directory.
 
 ```sh
-npm ci
+npm --prefix ../../.. ci
 npm run contracts:build
 npm run local
 ```

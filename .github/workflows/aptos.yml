@@ -10,6 +10,7 @@ on:
       - "build-site.mjs"
       - "Dockerfile"
       - ".dockerignore"
+      - ".npmrc"
       - "package*.json"
       - "implementations/*/*/package.json"
       - ".github/workflows/aptos.yml"
@@ -22,6 +23,7 @@ on:
       - "build-site.mjs"
       - "Dockerfile"
       - ".dockerignore"
+      - ".npmrc"
       - "package*.json"
       - "implementations/*/*/package.json"
       - ".github/workflows/aptos.yml"
@@ -46,7 +48,7 @@ jobs:
         with:
           node-version: "24.21.0"
           cache: npm
-          cache-dependency-path: implementations/aptos/move/package-lock.json
+          cache-dependency-path: package-lock.json
       - name: Install Aptos CLI
         run: |
           curl --fail --location --retry 3 https://github.com/aptos-labs/aptos-core/releases/download/aptos-cli-v9.6.0/aptos-cli-9.6.0-Ubuntu-24.04-x86_64.zip -o "$RUNNER_TEMP/aptos.zip"
@@ -58,6 +60,7 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - run: aptos --version
       - run: npm ci
+        working-directory: .
       - run: npm run check
       - run: npm test
       - run: npm run build

@@ -10,6 +10,7 @@ on:
       - "build-site.mjs"
       - "Dockerfile"
       - ".dockerignore"
+      - ".npmrc"
       - "package*.json"
       - "implementations/*/*/package.json"
       - ".github/workflows/thruput.yml"
@@ -22,6 +23,7 @@ on:
       - "build-site.mjs"
       - "Dockerfile"
       - ".dockerignore"
+      - ".npmrc"
       - "package*.json"
       - "implementations/*/*/package.json"
       - ".github/workflows/thruput.yml"
@@ -46,7 +48,7 @@ jobs:
         with:
           node-version: "24.21.0"
           cache: npm
-          cache-dependency-path: implementations/thruput/rust/package-lock.json
+          cache-dependency-path: package-lock.json
       - name: Install Rust from rust-toolchain.toml
         run: rustup toolchain install
       # Build the CLI outside the project so it uses the runner's stable Rust,
@@ -67,6 +69,7 @@ jobs:
           thruput toolchain install
           ldd "$(thruput toolchain which)" | (! grep "not found")
       - run: npm ci
+        working-directory: .
       - run: npm run check
       - run: npm test
       - run: npm run contracts:test
