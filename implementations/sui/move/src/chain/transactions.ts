@@ -61,12 +61,10 @@ export async function transact(
   label: string,
   build: () => Promise<Transaction>,
   /**
-   * True when the operation's effect is not on chain. Checked from current state before
-   * an expiry is accepted, because a node can report "not found" for an executed
-   * transaction whose history it no longer keeps. Without it, expiry needs retained
-   * history and two "not found" lookups.
+   * Check the effect in a simulation after the last valid epoch. A digest
+   * lookup alone cannot prove absence, even when another node retains history.
    */
-  absent?: () => Promise<boolean>,
+  absent?: (lastValidEpoch: bigint) => Promise<boolean>,
 ) {
   const client = server(c);
   let record = s.journal[label];
@@ -145,12 +143,8 @@ export async function transact(
       if (!result) {
         // The transaction can no longer execute, so current state decides, also after
         // history is pruned. A failed read proves nothing either way.
-        if (!absent && !covered) throw new UnknownOutcome();
-        const gone = absent
-          ? await absent().catch(() => {
-              throw new UnknownOutcome();
-            })
-          : true;
+        if (!absent) throw new UnknownOutcome();
+        const gone = await absent(BigInt(record.epoch)).catch(unknown);
         if (!gone) {
           // The effect is on chain, so this transaction (the only way to cause it) executed.
           record.confirmed = true;

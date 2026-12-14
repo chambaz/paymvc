@@ -51,7 +51,9 @@ const NATIVE_DECIMALS = 7;
 export const formatNative = (_c: Deployment, amount: bigint) =>
   formatUnits(amount, NATIVE_DECIMALS);
 
-function connect(c: Deployment) {
+export function connect(
+  c: Pick<Deployment, "network" | "networkHash" | "rpcUrl">,
+) {
   return createThruputClient({
     cluster: (c.network === "localnet" ? localnet : futurenet)({
       rpcUrl: c.rpcUrl,

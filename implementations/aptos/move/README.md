@@ -102,7 +102,7 @@ Application transactions expire ten minutes after the ledger time read during pr
 When the node does not know the saved hash, the client proves the outcome from the account's sequence number, which needs no transaction history. It reads the latest ledger, then reads the sender's `0x1::account::Account` sequence number and the operation's effect at that same version, so the reads agree even behind a load balancer:
 
 - **Sequence number not yet used, and ledger time past expiry.** The transaction can never commit. The client allows a new attempt.
-- **Sequence number used.** Some transaction consumed it. If the node still has history, the transaction at that sequence number names which one. Otherwise state decides: PayMVC effects are never undone, so an effect that is absent at that version proves that the saved transaction did not apply.
+- **Sequence number used.** Some transaction consumed it. If the node still has history, the transaction at that sequence number names which one. Otherwise state decides: PayMVC effects are never undone, so an effect that is absent at that version proves that the saved transaction did not apply. Fixture funding and external transfers have no PayMVC entry. Without transaction history the client keeps their signed bytes and reports an unknown outcome.
 - **Otherwise.** The client sends the same signed bytes again.
 
 This is the Aptos form of EVM's "nonce passed" check. When the expected entry or registration is already on chain, the client confirms the saved transaction directly. Definitive failure or proven expiry requires an explicit retry.
@@ -121,9 +121,9 @@ aptos move deploy-object --package-dir contracts --address-name paymvc --private
 
 `npm run deploy` runs that command for you:
 
-1. It creates `.local/testnet-deployer.json` if needed and prints its address.
+1. It requires Testnet chain ID 2 before using the CLI and checks it again before writing the public record. It creates `.local/testnet-deployer.json` if needed and prints its address.
 2. If `public/deployment.json` exists, it verifies that deployment again and publishes nothing. If the record is not a code-object publication by this deployer, or the lookup fails, it stops. `npm run deploy -- --replace` publishes a new deployment instead.
-3. Before it publishes, it checks that the deployer holds at least 0.1 APT. If not, it prints the amount needed and stops. Publishing used 77,093 gas units, about 0.077 APT.
+3. Before it publishes, it checks that the deployer holds at least 0.1 APT. It saves the deployer, sequence number and previous deployment hash in `.local/testnet-publication.json`. After an interruption, rerun the command. Even with `--replace`, it checks the saved hash or sequence before publishing again. Keep this file until verification succeeds. If the CLI failed before submission, verify the deployer's transaction history and that no transaction can still land before removing the file.
 4. It runs `aptos move deploy-object` with a temporary CLI profile under `.local/` (mode 0600), removed afterwards. The profile holds the key and the endpoint, so neither appears on a command line. `RPC_URL` can select a keyed endpoint. `Move.toml` sets `upgrade_policy = "immutable"`.
 5. It reads the publication's hash from the CLI's JSON output and the code object's address from its `Publish` event, compiles the source for that address, and checks that both published modules match it byte for byte. Then it verifies the chain ID, the asset metadata, and the immutable policy, and writes `public/deployment.json`. The browser repeats the module hash and policy checks once per page load.
 

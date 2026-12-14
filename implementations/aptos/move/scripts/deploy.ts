@@ -7,6 +7,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -17,7 +18,12 @@ import {
   Hex,
   type UserTransactionResponse,
 } from "@aptos-labs/ts-sdk";
-import { normalizeAddress, parseDeployment, server } from "../src/chain/config";
+import {
+  latestLedger,
+  normalizeAddress,
+  parseDeployment,
+  server,
+} from "../src/chain/config";
 import { moduleHash, verifyDeployment, view } from "../src/chain/payments";
 
 const local = process.env.LOCAL === "1";
@@ -27,7 +33,23 @@ const network = local ? ("localnet" as const) : ("testnet" as const);
 const publicRpcUrl = local
   ? "http://127.0.0.1:8180/v1"
   : "https://api.testnet.aptoslabs.com/v1";
-const rpcUrl = process.env.RPC_URL ?? publicRpcUrl;
+const rpcUrl = local ? publicRpcUrl : (process.env.RPC_URL ?? publicRpcUrl);
+const endpoint = { rpcUrl, network };
+const client = server(endpoint);
+// Provider errors can include a private URL. Report the failed step only.
+async function rpc<T>(request: Promise<T>, step: string) {
+  try {
+    return await request;
+  } catch {
+    throw new Error(
+      `Could not ${step}. Check the Aptos endpoint and deployment.`,
+    );
+  }
+}
+const ledger = await rpc(latestLedger(endpoint), "verify the network");
+const chainId = local ? ledger.chain_id : 2;
+if (ledger.chain_id !== chainId)
+  throw new Error("Expected Aptos Testnet (chain ID 2).");
 // Publishing used 77,093 gas units (about 0.077 APT at 100 octas per unit). Keep a margin.
 const REQUIRED_OCTAS = 10_000_000n;
 
@@ -53,9 +75,29 @@ if (wallet.network !== network || owner !== wallet.address)
   throw new Error("Deployment wallet does not match this network.");
 console.log(`${network} deployment address: ${owner}`);
 
-const client = server({ rpcUrl, network });
-const ledger = await client.getLedgerInfo();
 const record = local ? "public/local.json" : "public/deployment.json";
+const journal = ".local/testnet-publication.json";
+const recorded =
+  !local && existsSync(record)
+    ? parseDeployment(JSON.parse(readFileSync(record, "utf8")))
+    : null;
+if (recorded && (recorded.network !== network || recorded.chainId !== chainId))
+  throw new Error("The deployment record belongs to another network.");
+const previous = recorded?.publishHash ?? null;
+
+type Publication = {
+  owner: string;
+  previous: string | null;
+  sequence: string;
+  hash?: string;
+};
+
+function savePublication(pending: Publication) {
+  if (local) return;
+  const path = pending.hash ? `${journal}.tmp` : journal;
+  writeFileSync(path, JSON.stringify(pending), { flag: "wx", mode: 0o600 });
+  if (pending.hash) renameSync(path, journal);
+}
 
 /** The deployer's successful code-object publication with this hash. */
 async function publication(hash: string) {
@@ -77,23 +119,54 @@ async function publication(hash: string) {
 // A public deployment is the app's identity: wallets, the directory, and evidence refer
 // to it. So a rerun verifies the recorded deployment, and only --replace publishes anew.
 // The local node starts empty on every run, so its record never carries over.
-let published =
-  !local && !process.argv.includes("--replace") && existsSync(record)
-    ? await publication(
-        JSON.parse(readFileSync(record, "utf8")).publishHash,
-      ).catch((error: unknown) => {
-        throw new Error(
-          `Could not verify the deployment in ${record}. Nothing was published. Rerun with --replace to publish a new deployment.`,
-          { cause: error },
-        );
-      })
-    : undefined;
+let published: UserTransactionResponse | undefined;
+const resuming = !local && existsSync(journal);
+if (resuming) {
+  const pending: Publication = JSON.parse(readFileSync(journal, "utf8"));
+  if (pending.owner !== owner)
+    throw new Error("The pending publication belongs to another deployer.");
+  let hash = pending.hash;
+  if (!hash) {
+    const [tx] = await rpc(
+      client.getAccountTransactions({
+        accountAddress: owner,
+        options: { offset: BigInt(pending.sequence), limit: 1 },
+      }),
+      "look up the pending publication",
+    );
+    if (
+      tx?.type !== "user_transaction" ||
+      tx.sequence_number !== pending.sequence
+    )
+      throw new Error(
+        "Publication outcome unknown. Check the deployer history before retrying.",
+      );
+    hash = tx.hash;
+  }
+  published = await rpc(publication(hash), "verify the pending publication");
+  if (
+    published.sequence_number !== pending.sequence ||
+    (previous !== pending.previous && previous !== published.hash)
+  )
+    throw new Error(
+      "The pending publication does not match the deployment record.",
+    );
+} else if (previous && !process.argv.includes("--replace")) {
+  published = await publication(previous).catch(() => {
+    throw new Error(
+      `Could not verify the deployment in ${record}. Nothing was published. Rerun with --replace to publish a new deployment.`,
+    );
+  });
+}
 if (!published) {
   const balance = BigInt(
-    await client.getBalance({
-      accountAddress: owner,
-      asset: "0x1::aptos_coin::AptosCoin",
-    }),
+    await rpc(
+      client.getBalance({
+        accountAddress: owner,
+        asset: "0x1::aptos_coin::AptosCoin",
+      }),
+      "read the deployer balance",
+    ),
   );
   if (balance < REQUIRED_OCTAS) {
     const needed = REQUIRED_OCTAS - balance;
@@ -102,6 +175,16 @@ if (!published) {
     );
     process.exit(1);
   }
+  const pending: Publication = {
+    owner,
+    previous,
+    sequence: (
+      await rpc(
+        client.getAccountInfo({ accountAddress: owner }),
+        "read the deployment sequence",
+      )
+    ).sequence_number,
+  };
   // The CLI reads the key and the endpoint from a private temporary profile, never
   // from arguments, which other local users can read. The endpoint can hold a key.
   const dir = resolve(mkdtempSync(".local/publish-"));
@@ -117,13 +200,14 @@ if (!published) {
         `    private_key: "${privateKey.toAIP80String()}"`,
         `    public_key: "ed25519-pub-${deployer.publicKey.toString()}"`,
         `    account: ${owner.slice(2)}`,
-        `    rest_url: "${rpcUrl.replace(/\/v1\/?$/, "")}"`,
+        `    rest_url: ${JSON.stringify(rpcUrl.replace(/\/v1\/?$/, ""))}`,
         "",
       ].join("\n"),
       { mode: 0o600 },
     );
     // deploy-object publishes into a new object whose address derives from the
     // deployer and its sequence number, and compiles `paymvc` for that address.
+    savePublication(pending);
     const output = execFileSync(
       "aptos",
       [
@@ -137,13 +221,21 @@ if (!published) {
         "publish",
         "--assume-yes",
       ],
-      { stdio: ["inherit", "pipe", "inherit"], cwd: dir, encoding: "utf8" },
+      { stdio: ["ignore", "pipe", "pipe"], cwd: dir, encoding: "utf8" },
     );
     // The CLI prints its result as JSON after any build output.
     const result = JSON.parse(output.slice(output.indexOf("{\n"))) as {
       Result: { transaction_hash: string };
     };
-    published = await publication(result.Result.transaction_hash);
+    const hash = result.Result.transaction_hash;
+    savePublication({ ...pending, hash });
+    published = await publication(hash);
+    if (published.sequence_number !== pending.sequence)
+      throw new Error("The publication sequence changed.");
+  } catch {
+    throw new Error(
+      "Publication outcome unknown. Check the deployer's transactions before retrying.",
+    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -161,8 +253,12 @@ function objectAddress(transaction: UserTransactionResponse) {
 
 const hash = async (moduleName: string) =>
   moduleHash(
-    (await client.getAccountModule({ accountAddress: pkg, moduleName }))
-      .bytecode,
+    (
+      await rpc(
+        client.getAccountModule({ accountAddress: pkg, moduleName }),
+        `read the ${moduleName} module`,
+      )
+    ).bytecode,
   );
 // Tie the published bytecode to this source: compile it for the code object's address
 // and compare each module with the chain.
@@ -192,7 +288,7 @@ for (const name of ["credits", "paymvc"]) {
 const base = {
   network,
   rpcUrl,
-  chainId: ledger.chain_id,
+  chainId,
   package: pkg,
   modules: { credits: await hash("credits"), paymvc: await hash("paymvc") },
   publishHash: published.hash,
@@ -200,19 +296,28 @@ const base = {
     ? "http://127.0.0.1:8181"
     : "https://aptos.dev/network/faucet",
 };
-const asset = (await view({ ...base, metadata: pkg }, "credits::metadata")) as {
+const asset = (await rpc(
+  view({ ...base, metadata: pkg }, "credits::metadata"),
+  "read credit metadata",
+)) as {
   inner: string;
 };
 const config = parseDeployment({
   ...base,
   metadata: normalizeAddress(asset.inner),
 });
-await verifyDeployment(config);
+await rpc(verifyDeployment(config), "verify the published package");
+if (
+  (await rpc(latestLedger(endpoint), "verify the network")).chain_id !== chainId
+)
+  throw new Error("Aptos chain ID changed. Deployment record not written.");
 mkdirSync("public", { recursive: true });
 writeFileSync(
-  record,
+  `${record}.tmp`,
   JSON.stringify({ ...config, rpcUrl: publicRpcUrl }, null, 2) + "\n",
 );
+renameSync(`${record}.tmp`, record);
+if (!local && (resuming || published.hash !== previous)) rmSync(journal);
 console.log(
   `Verified immutable package ${pkg}; publish transaction ${published.hash}`,
 );

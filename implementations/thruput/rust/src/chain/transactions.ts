@@ -32,7 +32,7 @@ export const WALLET_GAS = gasAmount(250_000n);
 const EXPIRY_BLOCKS = 200n;
 /** The first wait before the same signed bytes are sent again; each resend doubles it. */
 const RESEND_BACKOFF_MS = 1_000;
-/** `SchedulerErrorCode`: the sender's free native tokens do not cover the gas limit. */
+/** Wire 14.7 (Futurenet) has no scheduler error names. */
 const INSUFFICIENT_NATIVE_TOKENS = 4;
 
 export class UnknownOutcome extends Error {
@@ -68,6 +68,14 @@ export class ExpiredTransaction extends Error {
 }
 
 export type Progress = (message: string) => void;
+export type Effect = "matched" | "absent" | "unknown" | "paid" | "declined";
+export class CompetingResolution extends Error {
+  constructor(state: "paid" | "declined") {
+    super(
+      `This request was already ${state}. Your ${state === "paid" ? "decline" : "approval"} did not complete. Refresh to see the result.`,
+    );
+  }
+}
 
 /**
  * Whether the scheduler permits sending the same signed bytes again. The node
@@ -81,8 +89,11 @@ export function resendable(status: TransactionStatus) {
   if (status.status === "retry") return true;
   return (
     status.status === "dropped" &&
+    !isUnsupportedRpcValue(status.error) &&
     status.error.source === "scheduler" &&
-    status.error.code === INSUFFICIENT_NATIVE_TOKENS
+    (status.error.name === undefined
+      ? status.error.code === INSUFFICIENT_NATIVE_TOKENS
+      : status.error.name === "insufficientNativeTokens")
   );
 }
 
@@ -120,7 +131,7 @@ function storageFundingFailed(c: Deployment, status: TransactionStatus) {
  * The same bytes land at most once.
  *
  * A saved transaction is always reconciled first. Its record is deleted only
- * after proof: a failed receipt, or expiry plus `proveAbsent` showing that the
+ * after proof: a failed receipt, or expiry plus a state check showing that the
  * operation did not happen. Only then can a later call sign a new transaction.
  */
 export async function transact(
@@ -131,29 +142,70 @@ export async function transact(
   label: string,
   client: Client,
   calls: readonly Invocation[],
-  proveAbsent: (minStateBlockHeight: bigint) => Promise<boolean>,
+  checkEffect?: (minStateBlockHeight: bigint) => Promise<Effect>,
 ) {
   if (s.deployment !== deploymentKey(c))
     throw new Error("This wallet belongs to another deployment.");
   let record = s.journal[label];
-  if (record?.confirmed) return;
+  function competing(state: "paid" | "declined"): never {
+    delete s.journal[label];
+    s.intent = null;
+    persist();
+    throw new CompetingResolution(state);
+  }
+  if (record?.confirmed) {
+    // Older sessions could mark either terminal resolution as confirmed.
+    if (checkEffect) {
+      const effect = await checkEffect(BigInt(s.stateHeight));
+      if (effect === "paid" || effect === "declined") competing(effect);
+      if (effect !== "matched") throw new ResultPending();
+    }
+    return;
+  }
   const network = hashFromBase58(c.networkHash);
   let fundingFailed = false;
 
-  const finish = (receipt: TransactionReceipt) => {
-    record!.blockHeight = receipt.blockHeight.toString();
+  const rememberCommitment = (height: bigint) => {
+    if (
+      !record ||
+      (record.blockHeight && BigInt(record.blockHeight) !== height)
+    )
+      throw new UnknownOutcome();
+    record.blockHeight = height.toString();
+  };
+
+  const finish = async (receipt: TransactionReceipt) => {
+    rememberCommitment(receipt.blockHeight);
     if (!("result" in receipt.execution)) {
       persist();
       throw new UnknownOutcome();
     }
     if (receipt.execution.result !== "return") {
+      if (checkEffect) {
+        const effect = await checkEffect(receipt.blockHeight).catch(
+          () => "unknown",
+        );
+        if (effect === "paid" || effect === "declined") {
+          if (receipt.blockHeight > BigInt(s.stateHeight))
+            s.stateHeight = receipt.blockHeight.toString();
+          competing(effect);
+        }
+      }
       delete s.journal[label];
       persist();
       throw new RevertedTransaction();
     }
-    record!.confirmed = true;
     if (receipt.blockHeight > BigInt(s.stateHeight))
       s.stateHeight = receipt.blockHeight.toString();
+    if (checkEffect) {
+      persist();
+      if (
+        (await checkEffect(BigInt(s.stateHeight)).catch(() => "unknown")) !==
+        "matched"
+      )
+        throw new ResultPending();
+    }
+    record!.confirmed = true;
     persist();
   };
 
@@ -176,7 +228,7 @@ export async function transact(
       const status = await client.getTransactionStatus({ transactionHash });
       fundingFailed = storageFundingFailed(c, status);
       if (!isUnsupportedRpcValue(status) && status.status === "committed") {
-        record.blockHeight = status.blockHeight.toString();
+        rememberCommitment(status.blockHeight);
         persist();
       }
       const signed = deserializeSignedTransaction(fromHex0x(record.raw));
@@ -186,14 +238,18 @@ export async function transact(
         // The transaction can no longer be included, and any inclusion was at or
         // before its expiry. So current state decides. The effect confirms it, even
         // when the node no longer has its receipt.
-        if (!(await proveAbsent(tip.blockHeight))) {
+        // Plain token transfers have no permanent PayMVC entry to check.
+        if (!checkEffect || tip.blockHeight < BigInt(s.stateHeight))
+          throw new UnknownOutcome();
+        const effect = await checkEffect(tip.blockHeight);
+        if (effect === "unknown") throw new UnknownOutcome();
+        s.stateHeight = tip.blockHeight.toString();
+        if (effect === "matched") {
           record.confirmed = true;
-          record.blockHeight ??= tip.blockHeight.toString();
-          if (tip.blockHeight > BigInt(s.stateHeight))
-            s.stateHeight = tip.blockHeight.toString();
           persist();
           return;
         }
+        if (effect === "paid" || effect === "declined") competing(effect);
         // No effect after expiry: the transaction never landed, or a known
         // commitment executed and failed. Either way it cannot change this
         // operation now, and the operation ID still blocks a duplicate.
@@ -204,13 +260,15 @@ export async function transact(
       // The node may never have received the bytes (`unknown`), so a recheck
       // sends them once. A failed send proves nothing; the wait still observes.
       if (
-        resendable(status) ||
-        (!isUnsupportedRpcValue(status) && status.status === "unknown")
+        !record.blockHeight &&
+        (resendable(status) ||
+          (!isUnsupportedRpcValue(status) && status.status === "unknown"))
       )
         await send().catch(() => {});
     } catch (error) {
       if (
         error instanceof ExpiredTransaction ||
+        error instanceof CompetingResolution ||
         error instanceof RevertedTransaction ||
         error instanceof UnknownOutcome
       )
@@ -267,8 +325,19 @@ export async function transact(
         // The wait only observes. Send the same bytes again when the scheduler
         // permits another attempt, with a doubling backoff.
         onStatus(status) {
+          if (!isUnsupportedRpcValue(status) && status.status === "committed") {
+            const first = !record.blockHeight;
+            rememberCommitment(status.blockHeight);
+            if (first) persist();
+            return;
+          }
           fundingFailed ||= storageFundingFailed(c, status);
-          if (!resendable(status) || performance.now() < nextSend) return;
+          if (
+            record.blockHeight ||
+            !resendable(status) ||
+            performance.now() < nextSend
+          )
+            return;
           backoff *= 2;
           nextSend = performance.now() + backoff;
           // A failed resend proves nothing; observation continues.
@@ -280,13 +349,13 @@ export async function transact(
     const commitment =
       isThruputError(error, "transactionOutcomeUnknown") &&
       error.context.knownCommitment;
-    if (commitment) {
-      record.blockHeight = commitment.blockHeight.toString();
+    if (commitment && !record.blockHeight) {
+      rememberCommitment(commitment.blockHeight);
       persist();
     }
-    throw fundingFailed && !commitment
+    throw fundingFailed && !record.blockHeight
       ? new StorageFundingLow()
       : new UnknownOutcome();
   }
-  finish(receipt);
+  await finish(receipt);
 }

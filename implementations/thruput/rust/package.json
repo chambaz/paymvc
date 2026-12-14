@@ -23,9 +23,9 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
-    "@thruputchain/client": "0.30.0",
-    "@thruputchain/contract-spec": "0.21.0",
-    "@thruputchain/protocol": "0.21.0",
+    "@thruputchain/client": "0.32.0",
+    "@thruputchain/contract-spec": "0.22.0",
+    "@thruputchain/protocol": "0.22.0",
     "zod": "4.6.7",
     "@paymvc/frontend": "0.1.0"
   },

@@ -394,6 +394,16 @@ it("confirms from state at the same version when history no longer has the trans
   expect(s.journal.payment!.confirmed).toBe(true);
   expect(s.journal.payment!.committedVersion).toBe("77");
 });
+it("keeps fixture transfers unknown without history or an effect verifier", async () => {
+  const s = saved();
+  const evidence = { ...s.journal.payment };
+  usedWithoutHistory();
+  await expect(
+    transact(c, s, vi.fn(), vi.fn(), "payment", vi.fn()),
+  ).rejects.toBeInstanceOf(UnknownOutcome);
+  expect(s.journal.payment).toEqual(evidence);
+  expect(client.transaction.submit.simple).not.toHaveBeenCalled();
+});
 it("releases a used sequence number whose effect is absent, without history", async () => {
   const s = saved();
   usedWithoutHistory();
