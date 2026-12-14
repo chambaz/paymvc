@@ -10,6 +10,7 @@ import { privateKeyToAccount } from "viem/accounts";
 import { newSession, type Session } from "../../src/chain/session";
 import { parseDeployment } from "../../src/chain/config";
 import {
+  minedHash,
   RevertedTransaction,
   ReplacedTransaction,
   transact,
@@ -63,7 +64,17 @@ beforeEach(async () => {
   mocks.pending.mockRejectedValue(new Error("Not found"));
   mocks.receipt.mockRejectedValue(noReceipt());
   mocks.count.mockResolvedValue(NONCE);
-  mocks.block.mockResolvedValue({ baseFeePerGas: 1n });
+  mocks.block.mockImplementation(async () => ({
+    baseFeePerGas: 1n,
+    number: 20n,
+    transactions: [
+      {
+        from: privateKeyToAccount(session.key).address,
+        nonce: NONCE,
+        hash: `0x${"9".repeat(64)}`,
+      },
+    ],
+  }));
   // The saved fees match the current estimate, so a retry keeps the saved bytes.
   mocks.fees.mockResolvedValue({ maxFeePerGas: 10n, maxPriorityFeePerGas: 1n });
   session = newSession(config);
@@ -80,7 +91,17 @@ beforeEach(async () => {
   session.journal.send = { raw, hash, confirmed: false };
 });
 const run = (persist = () => {}) =>
-  transact(config, session, persist, () => {}, "send", config.address);
+  transact(
+    config,
+    session,
+    persist,
+    () => {},
+    "send",
+    config.address,
+    "0x",
+    0n,
+    { allowReprice: true },
+  );
 
 it("stops before all RPC calls when saving evidence fails", async () => {
   await expect(
@@ -178,7 +199,7 @@ it("allows a new attempt once another transaction has used the nonce", async () 
   await expect(run()).rejects.toBeInstanceOf(ReplacedTransaction);
   expect(session.journal.send).toBeUndefined();
   // Replacement needs the nonce used at a finalized block, not only at the latest one.
-  expect(mocks.count).toHaveBeenLastCalledWith(
+  expect(mocks.block).toHaveBeenCalledWith(
     expect.objectContaining({ blockTag: "finalized" }),
   );
 });
@@ -186,17 +207,59 @@ it("allows a new attempt once another transaction has used the nonce", async () 
 it("keeps a confirmed attempt if the effect is stale and receipt history is unavailable", async () => {
   session.journal.send!.confirmed = true;
   mocks.count.mockResolvedValue(NONCE + 1);
+  mocks.block.mockRejectedValue(new Error("History unavailable"));
   await expect(run()).rejects.toBeInstanceOf(UnknownOutcome);
   expect(session.journal.send).toEqual({ raw, hash, confirmed: true });
   expect(mocks.broadcast).not.toHaveBeenCalled();
+});
+
+it("recognizes a finalized replacement after losing a confirmed receipt", async () => {
+  session.journal.send!.confirmed = true;
+  mocks.count.mockResolvedValue(NONCE + 1);
+  const noEffect = vi.fn().mockResolvedValue(true);
+  await expect(
+    transact(
+      config,
+      session,
+      () => {},
+      () => {},
+      "send",
+      config.address,
+      "0x",
+      0n,
+      { noEffect },
+    ),
+  ).rejects.toBeInstanceOf(ReplacedTransaction);
+  expect(noEffect).toHaveBeenCalledWith(20n);
+  expect(session.journal.send).toBeUndefined();
+  expect(mocks.broadcast).not.toHaveBeenCalled();
+});
+
+it("rebroadcasts the original after finality proves the mined block lost its effect and nonce", async () => {
+  Object.assign(session.journal.send!, { confirmed: true, minedBlock: "19" });
+  const noEffect = vi.fn().mockResolvedValue(true);
+  mocks.wait.mockResolvedValue(success());
+  await transact(
+    config,
+    session,
+    () => {},
+    () => {},
+    "send",
+    config.address,
+    "0x",
+    0n,
+    { noEffect },
+  );
+  expect(noEffect).toHaveBeenCalledWith(20n);
+  expect(mocks.broadcast).toHaveBeenCalledWith({ serializedTransaction: raw });
 });
 
 it("keeps the saved bytes while the nonce is used only in recent blocks", async () => {
   // A node can return no receipt for a mined transaction. Until the nonce is used at a
   // finalized block, the missing receipt proves nothing.
   mocks.broadcast.mockRejectedValue(new Error("nonce too low"));
-  mocks.count.mockImplementation(async ({ blockTag }) =>
-    blockTag === "finalized" ? NONCE : NONCE + 1,
+  mocks.count.mockImplementation(async ({ blockNumber }) =>
+    blockNumber === 20n ? NONCE : NONCE + 1,
   );
   await expect(run()).rejects.toBeInstanceOf(UnknownOutcome);
   expect(session.journal.send!.raw).toBe(raw);
@@ -210,10 +273,7 @@ it("keeps the saved bytes while the nonce is unused", async () => {
 
 it("keeps the saved bytes when a second check finds them mined", async () => {
   mocks.count.mockResolvedValue(NONCE + 1);
-  mocks.receipt
-    .mockRejectedValueOnce(noReceipt())
-    .mockRejectedValueOnce(noReceipt())
-    .mockResolvedValue(success());
+  mocks.receipt.mockRejectedValueOnce(noReceipt()).mockResolvedValue(success());
   await run();
   expect(session.journal.send!.confirmed).toBe(true);
   expect(mocks.broadcast).not.toHaveBeenCalled();
@@ -312,4 +372,65 @@ it("signs a higher-fee version with the same nonce when the fee cap is too low",
   expect(record.earlier).toEqual([hash]);
   // The first version was mined, and it counts as this operation's result.
   expect(record.confirmed).toBe(true);
+  expect(record.minedHash).toBe(hash);
+  expect(record.hash).not.toBe(hash);
+  mocks.receipt.mockResolvedValueOnce(success());
+  expect(await minedHash(config, [hash, record.hash, hash])).toBe(hash);
+  await expect(minedHash(config, [record.hash])).rejects.toThrow(
+    "Expected one",
+  );
+});
+
+it("keeps evidence when the finalized nonce belongs to our own transaction without a receipt", async () => {
+  mocks.count.mockResolvedValue(NONCE + 1);
+  mocks.block.mockResolvedValue({
+    number: 20n,
+    transactions: [
+      { from: privateKeyToAccount(session.key).address, nonce: NONCE, hash },
+    ],
+  });
+  await expect(run()).rejects.toBeInstanceOf(UnknownOutcome);
+  expect(session.journal.send?.raw).toBe(raw);
+});
+it("does not reprice on a normal recheck", async () => {
+  mocks.block.mockResolvedValue({ baseFeePerGas: 50n });
+  mocks.wait.mockResolvedValue(success());
+  await transact(
+    config,
+    session,
+    () => {},
+    () => {},
+    "send",
+    config.address,
+  );
+  expect(mocks.broadcast).toHaveBeenCalledWith({ serializedTransaction: raw });
+});
+
+it("requires absence of the effect at the finalized height even with a conflicting transaction", async () => {
+  mocks.count.mockImplementation(async ({ blockNumber }) =>
+    blockNumber === undefined || blockNumber >= 18n ? NONCE + 1 : NONCE,
+  );
+  const noEffect = vi.fn().mockResolvedValue(false);
+  const resume = () =>
+    transact(
+      config,
+      session,
+      () => {},
+      () => {},
+      "send",
+      config.address,
+      "0x",
+      0n,
+      { noEffect },
+    );
+  await expect(resume()).rejects.toBeInstanceOf(UnknownOutcome);
+  expect(mocks.block).toHaveBeenCalledWith({
+    blockNumber: 18n,
+    includeTransactions: true,
+  });
+  expect(noEffect).toHaveBeenCalledWith(20n);
+  expect(session.journal.send?.raw).toBe(raw);
+  noEffect.mockResolvedValue(true);
+  await expect(resume()).rejects.toBeInstanceOf(ReplacedTransaction);
+  expect(session.journal.send).toBeUndefined();
 });

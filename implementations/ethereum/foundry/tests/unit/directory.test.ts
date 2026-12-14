@@ -36,7 +36,7 @@ beforeEach(() => {
     if (functionName === "profileCount") return BigInt(directory.length);
     expect(functionName).toBe("profiles");
     const [offset, limit] = args as [bigint, bigint];
-    expect(limit).toBeLessThanOrEqual(5n);
+    expect(limit).toBeLessThanOrEqual(6n);
     return directory.slice(Number(offset), Number(offset + limit));
   });
 });
@@ -76,3 +76,22 @@ it("does not turn an RPC failure into an empty directory", async () => {
     "Unavailable",
   );
 });
+
+it.each([5, 10])(
+  "consumes self after %i contacts without offering an empty page",
+  async (count) => {
+    directory = [...others.slice(0, count), owner];
+    const offset =
+      count === 5 ? 0n : (await readContacts(config, session, 0n)).next!;
+    const page = await readContacts(config, session, offset);
+    expect(page).toEqual({
+      addresses: others.slice(count - 5, count),
+      next: undefined,
+    });
+    directory.push(others[count]!);
+    const updated = await readContacts(config, session, offset);
+    expect(
+      (await readContacts(config, session, updated.next!)).addresses,
+    ).toEqual([others[count]]);
+  },
+);

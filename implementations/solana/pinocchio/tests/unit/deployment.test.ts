@@ -8,7 +8,7 @@ import {
   some,
   none,
 } from "@solana/kit";
-import { TOKEN_PROGRAM_ADDRESS } from "@solana-program/token";
+import { TOKEN_PROGRAM_ADDRESS, getMintEncoder } from "@solana-program/token";
 import { parseDeployment, pda } from "../../src/chain/config";
 
 const LOADER = "BPFLoaderUpgradeab1e11111111111111111111111";
@@ -21,20 +21,20 @@ const config = parseDeployment({
   faucetUrl: "https://faucet.solana.com",
 });
 const accounts = vi.hoisted(() => new Map<string, unknown>());
-const mint = vi.hoisted(() => ({ value: undefined as unknown }));
+
 vi.mock("../../src/chain/config", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/chain/config")>()),
   rpc: () => ({
     getGenesisHash: () => ({ send: async () => config.genesisHash }),
     getAccountInfo: (key: string) => ({
-      send: async () => ({ value: accounts.get(key) ?? null }),
+      send: async () => ({
+        context: { slot: 42n },
+        value: accounts.get(key) ?? null,
+      }),
     }),
   }),
 }));
-vi.mock("@solana-program/token", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@solana-program/token")>()),
-  fetchMint: async () => mint.value,
-}));
+
 const base64 = (bytes: Uint8Array) => getBase64Decoder().decode(bytes);
 /** A loader-v3 ProgramData account with the given upgrade authority option. */
 function programDataAccount(authority: Uint8Array) {
@@ -58,14 +58,21 @@ beforeEach(async () => {
     executable: true,
     data: [base64(program), "base64"],
   });
-  mint.value = {
-    programAddress: TOKEN_PROGRAM_ADDRESS,
-    data: {
-      decimals: 0,
-      mintAuthority: some(await pda(config, "authority")),
-      freezeAuthority: none(),
-    },
-  };
+  accounts.set(await pda(config, "mint"), {
+    owner: TOKEN_PROGRAM_ADDRESS,
+    data: [
+      getBase64Decoder().decode(
+        getMintEncoder().encode({
+          isInitialized: true,
+          decimals: 0,
+          supply: 0n,
+          mintAuthority: some(await pda(config, "authority")),
+          freezeAuthority: none(),
+        }),
+      ),
+      "base64",
+    ],
+  });
 });
 
 it("accepts a program without an upgrade authority", async () => {
@@ -96,9 +103,38 @@ it("refuses a program that can still be upgraded", async () => {
 
 it("refuses a mint with a freeze authority", async () => {
   accounts.set(programData, programDataAccount(new Uint8Array([0])));
-  (mint.value as { data: { freezeAuthority: unknown } }).data.freezeAuthority =
-    some(programData);
+  accounts.set(await pda(config, "mint"), {
+    owner: TOKEN_PROGRAM_ADDRESS,
+    data: [
+      getBase64Decoder().decode(
+        getMintEncoder().encode({
+          isInitialized: true,
+          decimals: 0,
+          supply: 0n,
+          mintAuthority: some(await pda(config, "authority")),
+          freezeAuthority: some(programData),
+        }),
+      ),
+      "base64",
+    ],
+  });
   await expect((await load()).verifyDeployment(config)).rejects.toThrow(
     "Deployment verification failed",
   );
+});
+
+it("treats a prefunded mint as absent but rejects data under a foreign owner", async () => {
+  const { readMint } = await load();
+  const key = await pda(config, "mint");
+  accounts.set(key, {
+    owner: "11111111111111111111111111111111",
+    data: ["", "base64"],
+  });
+  expect((await readMint(config, 42n)).exists).toBe(false);
+  await expect(readMint(config, 43n)).rejects.toThrow(/updating/);
+  accounts.set(key, {
+    owner: "11111111111111111111111111111111",
+    data: ["AQ==", "base64"],
+  });
+  await expect(readMint(config)).rejects.toThrow(/Unexpected account/);
 });
