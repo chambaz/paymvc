@@ -1,3 +1,4 @@
+import { operationState } from "../lib/operation";
 import { useEffect, useRef, useState } from "react";
 import {
   useInfiniteQuery,
@@ -39,10 +40,8 @@ export function useDemo(config: Deployment) {
   const mounted = useRef(true);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const [unknown, setUnknown] = useState(false);
+
   const [loadingMore, setLoadingMore] = useState(false);
-  // Rows to read. Outside the query key, so Load more refetches the same query
-  // and a failed read keeps the last balance and rows (React Query keeps data on error).
   const limit = useRef(50);
   const cache = useQueryClient();
   const key = deploymentKey(config);
@@ -70,9 +69,6 @@ export function useDemo(config: Deployment) {
         current.current = saved;
         setSession(saved);
         setCorrupt(false);
-        setUnknown(
-          Boolean(saved?.intent && hasRecords(saved, saved.intent.operation)),
-        );
       } catch (error) {
         setError(readableError(error));
         setCorrupt(true);
@@ -151,8 +147,11 @@ export function useDemo(config: Deployment) {
   function persistFor(target: Session) {
     return () => {
       saveSession(target);
-      current.current = target;
-      setSession({ ...target });
+      // Native code mutates the working journal between saves. Keep the last
+      // durable version visible if the next storage write fails.
+      const snapshot = structuredClone(target);
+      current.current = snapshot;
+      setSession(snapshot);
     };
   }
   async function run(task: () => Promise<void>) {
@@ -162,7 +161,7 @@ export function useDemo(config: Deployment) {
     // Progress text belongs to one operation, so a new attempt starts without it.
     setMessage("");
     setError("");
-    setUnknown(false);
+
     try {
       await task();
       await cache.invalidateQueries({ queryKey: ["dashboard", key] });
@@ -170,7 +169,7 @@ export function useDemo(config: Deployment) {
     } catch (error) {
       setMessage("");
       setError(readableError(error));
-      setUnknown(unresolved(error));
+
       return false;
     } finally {
       running.current = false;
@@ -190,7 +189,7 @@ export function useDemo(config: Deployment) {
         setMessage("");
         return;
       }
-      const saved = current.current;
+      const saved = structuredClone(current.current);
       await recheckOnce(
         () => payments(config, saved, persistFor(saved), setMessage).setup(),
         (error) =>
@@ -203,7 +202,7 @@ export function useDemo(config: Deployment) {
   }
   async function act(intent: Intent) {
     return run(async () => {
-      const saved = current.current;
+      const saved = structuredClone(current.current);
       if (!saved) throw new Error("Start a demo first.");
       if (saved.intent && saved.intent.operation !== intent.operation)
         throw new Error("Resolve the previous operation first.");
@@ -232,22 +231,26 @@ export function useDemo(config: Deployment) {
         }
         throw error;
       }
-      // The effect is verified on-chain, so the saved transactions are no longer needed.
+      // Clear evidence only after verifying the effect.
       forget(saved, intent.operation);
       saved.intent = null;
       persist();
+
       setMessage("");
     });
   }
   function dismissFailed() {
     const saved = current.current;
     if (!saved?.intent || running.current || !writer) return;
-    const { operation } = saved.intent;
+
     // Even a successful receipt still needs application-effect verification.
-    if (hasRecords(saved, operation)) return;
-    saved.intent = null;
-    persistFor(saved)();
-    setError("");
+    if (operationState(false, saved) !== "failed") return;
+    try {
+      persistFor({ ...saved, intent: null })();
+      setError("");
+    } catch (error) {
+      setError(readableError(error));
+    }
   }
   function reset() {
     if (!writer || running.current) return;
@@ -264,24 +267,23 @@ export function useDemo(config: Deployment) {
     setCorrupt(false);
     setMessage("");
     setError("");
-    setUnknown(false);
+
     limit.current = 50;
     cache.removeQueries({ queryKey: ["dashboard", key] });
     cache.removeQueries({ queryKey: ["contacts", key] });
     cache.removeQueries({ queryKey: ["funding", key] });
   }
-  const operation = session?.intent?.operation;
+  const operation = operationState(busy, session);
   return {
     session,
     loaded,
-    dismissible: Boolean(operation && !hasRecords(session!, operation)),
-    saved: Boolean(operation && hasRecords(session!, operation)),
+    operation,
     corrupt,
     writer,
     busy,
     message,
     error,
-    unknown,
+
     dashboard,
     contacts,
     // Directory pages can overlap when registrations arrive between reads.

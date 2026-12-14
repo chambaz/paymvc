@@ -1,3 +1,4 @@
+import type { Operation } from "../lib/operation";
 import { targets } from "../../../targets.ts";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -71,11 +72,9 @@ export interface ViewProps {
   message: string;
   error: string;
   stale: boolean;
-  pending: boolean;
+  operation: Operation;
   pendingRequestId?: string;
-  unknown: boolean;
-  dismissible: boolean;
-  saved: boolean;
+
   hasMore: boolean;
   loadingMore?: boolean;
   faucetUrl: string;
@@ -89,7 +88,7 @@ export interface ViewProps {
     amount: string,
   ) => Promise<boolean>;
   onResolve: (id: string, action: "approve" | "decline") => void;
-  onRetry: () => void;
+  onRetry: () => Promise<boolean>;
   onDismiss: () => void;
   onReset: () => void;
   onRefresh: () => void;
@@ -106,7 +105,7 @@ export function PaymentsView(props: ViewProps) {
   const [amount, setAmount] = useState("");
   const [selectedRequest, setSelectedRequest] = useState<string>();
   const activeRequest = props.pendingRequestId ?? selectedRequest;
-  const disabled = props.busy || props.readOnly || props.pending;
+  const disabled = props.busy || props.readOnly || props.operation !== "idle";
   const requests = props.rows.filter(
     (row) =>
       row.request && (row.state === "Pending" || row.id === activeRequest),
@@ -114,11 +113,10 @@ export function PaymentsView(props: ViewProps) {
   const recovery = {
     busy: props.busy,
     error: props.error,
-    pending: props.pending,
-    unknown: props.unknown,
-    dismissible: props.dismissible,
-    saved: props.saved,
-    onRetry: props.onRetry,
+    operation: props.operation,
+    onRetry: async () => {
+      if (await props.onRetry()) setMode(null);
+    },
     onDismiss: props.onDismiss,
   };
   // A reset removes the dialog's trigger, so focus moves to the next step.
@@ -268,11 +266,14 @@ export function PaymentsView(props: ViewProps) {
               message={
                 !elsewhere && props.busy
                   ? props.message ||
-                    (props.pending ? "Checking your saved operation…" : "")
+                    (props.operation !== "idle"
+                      ? "Checking your saved operation…"
+                      : "")
                   : ""
               }
               error={elsewhere ? "" : props.error}
-              pending={elsewhere ? false : props.pending}
+              operation={elsewhere ? "idle" : props.operation}
+              unavailable={props.stale && props.balance === undefined}
               stale={props.stale}
               readOnly={props.readOnly}
             />
@@ -467,7 +468,9 @@ export function PaymentsView(props: ViewProps) {
                           readOnly={props.readOnly}
                           notices={false}
                           error={row.id === activeRequest ? props.error : ""}
-                          pending={row.id === activeRequest && props.pending}
+                          operation={
+                            row.id === activeRequest ? props.operation : "idle"
+                          }
                           message={
                             row.id !== activeRequest
                               ? ""
@@ -533,8 +536,11 @@ export function PaymentsView(props: ViewProps) {
         amount={amount}
         busy={props.busy}
         disabled={disabled}
-        message={props.message}
-        error={props.error}
+        feedback={{
+          ...recovery,
+          message: props.message,
+          readOnly: props.readOnly,
+        }}
         onMode={setMode}
         onRecipient={setRecipient}
         onAmount={setAmount}

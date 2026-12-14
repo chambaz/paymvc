@@ -92,14 +92,18 @@ function Reference() {
           ? "Not enough demo credits. No payment was completed."
           : "",
     stale: state === "stale",
-    pending: ["pending", "unknown", "failed"].includes(state),
+    operation:
+      state === "pending"
+        ? "running"
+        : state === "unknown"
+          ? "recheck"
+          : state === "failed"
+            ? "failed"
+            : "idle",
     pendingRequestId: ["pending", "unknown", "failed"].includes(state)
       ? "2"
       : undefined,
-    unknown: state === "unknown",
     // A reverted attempt keeps no transaction, so it can be retried or dismissed.
-    dismissible: state === "failed",
-    saved: state !== "failed",
     hasMore: false,
     faucetUrl:
       "https://cloud.google.com/application/web3/faucet/ethereum/sepolia",
@@ -112,7 +116,10 @@ function Reference() {
     // Forms are inspectable, but this entry never simulates a successful payment.
     onSubmit: async () => false,
     onResolve: () => setState("pending"),
-    onRetry: () => setState("pending"),
+    onRetry: async () => {
+      setState("pending");
+      return false;
+    },
     onDismiss: () => setState("dashboard"),
     onReset: () => setState("entry"),
     onRefresh: () => setState("dashboard"),

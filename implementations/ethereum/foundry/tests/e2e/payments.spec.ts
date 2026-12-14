@@ -716,6 +716,44 @@ test("failed writes keep input and failed reads keep the last balance", async ({
   await page.unrouteAll({ behavior: "wait" });
 });
 
+test("a failed cleanup save keeps the confirmed payment recoverable", async ({
+  page,
+}) => {
+  const recipient = await registeredContact();
+  await start(page);
+  await page.evaluate((key) => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (name, value) {
+      if (name === key && JSON.parse(value).intent === null) {
+        Storage.prototype.setItem = write;
+        throw new DOMException("Storage full", "QuotaExceededError");
+      }
+      write.call(this, name, value);
+    };
+  }, deploymentKey(config));
+  let broadcasts = 0;
+  await page.route(config.rpcUrl, async (route) => {
+    if (route.request().postDataJSON().method === "eth_sendRawTransaction")
+      broadcasts++;
+    await route.continue();
+  });
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await select(page, recipient);
+  await page.getByLabel("Amount", { exact: true }).fill("7");
+  await page.getByRole("button", { name: "Send credits" }).click();
+  const recheck = page.getByRole("button", {
+    name: "Recheck original operation",
+  });
+  await expect(recheck).toBeEnabled();
+  await expect(page.getByText("Dismiss failed operation")).toHaveCount(0);
+  await page.reload();
+  await recheck.click();
+  await expect(recheck).toHaveCount(0);
+  await expect(page.getByTestId("balance")).toHaveText("93");
+  await expect(page.getByTestId("activity-row")).toHaveCount(1);
+  expect(broadcasts).toBe(1);
+});
+
 test("storage writes from another tab do not replace a running operation", async ({
   page,
   context,
